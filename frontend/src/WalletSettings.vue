@@ -480,7 +480,7 @@ const rows = computed<SettingRow[]>(() => {
         </div>
         <div class="gdw-kpi">
           <span class="gdw-kpi-v">{{ state?.overall.sites ?? 0 }}</span>
-          <span class="gdw-kpi-l">{{ lang.t('站点', 'sites') }}</span>
+          <span class="gdw-kpi-l">{{ lang.t('实例', 'instances') }}</span>
         </div>
         <div class="gdw-kpi">
           <span class="gdw-kpi-v small">{{ state ? fmtAgo(state.lastRefreshedAt, lang, now) : '—' }}</span>

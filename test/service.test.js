@@ -431,3 +431,23 @@ test('悬浮球尺寸：三档可选，默认中，非法值回落到中', async
 	state = await again.updateSettings({ ballSize: 'huge' });
 	assert.equal(state.settings.ballSize, 'md');
 });
+
+test('KPI 实例数包含 CPA 实例', async (t) => {
+	const sub2 = await createSub2();
+	t.after(() => sub2.close());
+	const dir = await tmpDir(t);
+	const service = await startService(t, dir, { p1: { apiKey: 'sk-x-9999', apiUrl: `${sub2.origin}/v1` } });
+	await service.discover({ providers: [{ id: 'p1', name: '中转', apiUrl: `${sub2.origin}/v1` }] });
+
+	let state = service.state();
+	assert.equal(state.overall.walletSites, 1, '1 个中转站');
+	assert.equal(state.overall.cpaSites, 0, '还没有 CPA');
+	assert.equal(state.overall.sites, 1, '合计 1');
+
+	// 加一个 CPA 实例（走统一入口，会自动识别）
+	const cpa = await createMockCpa();
+	t.after(() => cpa.close());
+	state = await service.addInstance({ origin: cpa.base, apiKey: cpa.key });
+	assert.equal(state.overall.cpaSites, 1);
+	assert.equal(state.overall.sites, 2, '站点 + CPA 一起算实例数');
+});
