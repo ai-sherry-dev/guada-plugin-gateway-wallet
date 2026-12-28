@@ -96,6 +96,10 @@ export interface PluginState {
   settings: { refreshMinutes: number; lowCny: number; lowUsd: number; lowDays: number; disabledProviders: string[] };
   instances: InstanceState[];
   candidates: Candidate[];
+  /** 统一球列表：一个实例一个球（钱包 + CPA） */
+  balls?: Ball[];
+  /** CPA 额度子状态 */
+  cpa?: CpaState;
   overall: { cny: Money | null; usd: Money | null; sites: number; low: number; errors: number };
   refreshing: boolean;
   lastRefreshedAt: number;
@@ -116,4 +120,68 @@ export interface HostProvider {
   apiBase?: string;
   baseUrl?: string;
   isActive?: boolean;
+}
+
+/* ── 统一悬浮球（一个实例一个球） ── */
+
+export interface BallValue {
+  type: 'money' | 'percent';
+  money?: Money;
+  percent?: number;
+}
+
+export interface Ball {
+  /** `wallet:<key>` 或 `cpa:<key>` */
+  id: string;
+  kind: 'wallet' | 'cpa';
+  key: string;
+  name: string;
+  subtitle: string;
+  /** 面板软件：deepseek / newapi / sub2api / cpa / null（决定球上的 logo） */
+  scheme: string | null;
+  level: Level;
+  value: BallValue | null;
+  daysLeft: number | null;
+  error: string | null;
+}
+
+/* ── CPA（CliProxyAPI）额度 ── */
+
+export interface CpaAccount {
+  name: string;
+  error?: { code: string; message: string; detail?: string } | null;
+  windows?: { label: string; remaining: number | null }[];
+  [k: string]: unknown;
+}
+
+export interface CpaInstance {
+  key: string;
+  baseURL: string;
+  hasKey: boolean;
+  manual: boolean;
+  provider: { id: string; name: string } | null;
+  verdict: string | null;
+  level: { level: string; remaining: number | null };
+  usage: { count24h: number };
+  quota: {
+    state: string;
+    error: { code: string; message: string; detail?: string } | null;
+    fetchedAt: number;
+    usageStatsEnabled: boolean | null;
+    stale: boolean;
+    accounts: CpaAccount[];
+  } | null;
+}
+
+export interface CpaState {
+  now: number;
+  settings: { refreshMinutes: number; usageWindowMinutes: number; lowPct: number };
+  instances: CpaInstance[];
+  overall: { level: string; remaining: number | null; flagged?: number };
+  ignored: { key: string; baseURL: string; provider: { id: string; name: string } | null }[];
+  providers: { id: string; name: string; baseURL: string; verdict: string }[];
+  refreshing: boolean;
+  probing: boolean;
+  lastRefreshedAt: number;
+  nextRefreshAt: number;
 }

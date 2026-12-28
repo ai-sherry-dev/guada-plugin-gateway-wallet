@@ -1,8 +1,8 @@
 {
   "id": "gateway-wallet",
-  "name": "中转余额",
-  "version": "0.5.1",
-  "description": "中转站余额悬浮窗：读 New API / Sub2API / DeepSeek 官方账本上的真实余额与今日实扣（不是本地 token 估算），常驻小球 + 明细面板 + 每日趋势与「约可撑 N 天」",
+  "name": "供应商总览",
+  "version": "0.6.0",
+  "description": "供应商总览悬浮窗：中转站余额（New API / Sub2API / DeepSeek 官方）+ CPA 额度，每个实例一个小球，分离式竖排、整体拖拽",
   "author": "ai-sherry-dev",
   "category": "user",
   "main": "index.js",

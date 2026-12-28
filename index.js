@@ -27,9 +27,9 @@ class GatewayWalletPlugin {
 	constructor() {
 		this.manifest = {
 			id: PLUGIN_ID,
-			name: '中转余额',
-			version: '0.5.1',
-			description: '中转站余额悬浮窗：读 New API / Sub2API / DeepSeek 官方账本上的真实余额与今日实扣，常驻小球 + 明细面板 + 每日趋势',
+			name: '供应商总览',
+			version: '0.6.0',
+			description: '供应商总览悬浮窗：中转站余额（New API / Sub2API / DeepSeek 官方）+ CPA 额度，每个实例一个小球，分离式竖排、整体拖拽',
 			category: 'user',
 			apiVersion: 4,
 		};
@@ -54,6 +54,10 @@ class GatewayWalletPlugin {
 			save_manual: async (args) => this.requireService().saveManual(args ?? {}),
 			update_settings: async (args) => this.requireService().updateSettings(args ?? {}),
 			set_provider: async (args) => this.requireService().setProviderEnabled(args ?? {}),
+			// CPA（CliProxyAPI）实例：添加/改密钥/移除；与钱包站点分开管理
+			save_cpa_instance: async (args) => this.requireService().saveCpaInstance(args ?? {}),
+			update_cpa_settings: async (args) => this.requireService().updateCpaSettings(args ?? {}),
+			enable_cpa_usage: async (args) => this.requireService().enableCpaUsage(args ?? {}),
 		});
 
 		this.getCredentials = getCredentials;
@@ -64,7 +68,7 @@ class GatewayWalletPlugin {
 			mode: 'single',
 			order: 155,
 			loadMode: 'immediate',
-			meta: { label: '中转余额' },
+			meta: { label: '供应商总览' },
 		});
 
 		api.registerSlot({
@@ -72,7 +76,7 @@ class GatewayWalletPlugin {
 			component: 'WalletSettings',
 			mode: 'list',
 			order: 92,
-			meta: { label: '中转余额', group: 'plugin' },
+			meta: { label: '供应商总览', group: 'plugin' },
 		});
 
 		api.registerSlot({
@@ -81,7 +85,7 @@ class GatewayWalletPlugin {
 			mode: 'single',
 			order: 155,
 			loadMode: 'lazy',
-			meta: { label: '中转余额' },
+			meta: { label: '供应商总览' },
 		});
 	}
 

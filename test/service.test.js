@@ -295,7 +295,7 @@ test('插件入口：onLoad 只注册（无 I/O），onStart 才读盘；RPC 与
 	await plugin.onLoad(api);
 	assert.equal(dataDirAsked, 0, 'onLoad 不做 I/O');
 	await assert.rejects(rpc.get_state(), (error) => error.code === 'not_started');
-	assert.deepEqual(Object.keys(rpc).sort(), ['discover', 'get_state', 'refresh', 'save_manual', 'set_provider', 'update_settings']);
+	assert.deepEqual(Object.keys(rpc).sort(), ['discover', 'enable_cpa_usage', 'get_state', 'refresh', 'save_cpa_instance', 'save_manual', 'set_provider', 'update_cpa_settings', 'update_settings']);
 	assert.deepEqual(
 		slots.map((slot) => [slot.name, slot.component]),
 		[

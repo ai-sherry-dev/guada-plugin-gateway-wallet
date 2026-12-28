@@ -2,8 +2,9 @@
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { createApi, errorMessage, fmtAgo, fmtCompact, fmtMoney, isAlert, langOf, levelColor, levelText } from './format';
 import { useHostTheme } from './theme';
-import type { PluginState } from './types';
+import type { CpaInstance, PluginState } from './types';
 import SiteCard from './components/SiteCard.vue';
+import BallRail from './components/BallRail.vue';
 
 const SETTINGS_COMPONENT = 'WalletSettings';
 
@@ -16,7 +17,8 @@ const props = withDefaults(defineProps<{ pluginId?: string; sessionId?: string |
 const PLUGIN_ID = props.pluginId;
 const UI_KEY = 'gdw:ui:v1';
 const POLL_MS = 45_000;
-const BALL = 50;
+/** 球宽（rail 宽度）：竖排一列，球内是 logo + 数值 */
+const BALL = 56;
 const PANEL_W = 380;
 
 const api = createApi(PLUGIN_ID, props.host || null);
@@ -38,9 +40,13 @@ interface UiState {
   px: number;
   py: number;
   open: boolean;
+  /** 贴哪一边：拖到左半屏吸附左边，右半屏吸附右边 */
+  side: 'left' | 'right';
+  /** 面板打开时定位到的球 */
+  activeBall: string | null;
 }
 function loadUi(): UiState {
-  const fallback: UiState = { bx: window.innerWidth - BALL - 20, by: window.innerHeight - BALL - 64, px: 0, py: 0, open: false };
+  const fallback: UiState = { bx: window.innerWidth - BALL - 16, by: window.innerHeight - 260, px: 0, py: 0, open: false, side: 'right', activeBall: null };
   try {
     const raw = window.localStorage.getItem(UI_KEY);
     return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
@@ -104,12 +110,6 @@ const unreadableReason = computed(() => {
 const overall = computed(() => state.value?.overall ?? { cny: null, usd: null, sites: 0, low: 0, errors: 0 });
 const settings = computed(() => state.value?.settings ?? { refreshMinutes: 10, lowCny: 5, lowUsd: 1, lowDays: 3, disabledProviders: [] });
 
-/** 小球显示合计：优先人民币，其次美元；都没有就显示站点数。 */
-const ballText = computed(() => {
-  if (overall.value.cny) return fmtCompact(overall.value.cny);
-  if (overall.value.usd) return fmtCompact(overall.value.usd);
-  return instances.value.length === 0 ? '—' : String(instances.value.length);
-});
 /** 小球颜色取最差的可读站点：余额耗尽/偏低才算差；认不出的站点只进底部小字，不影响配色。 */
 const worst = computed(() => {
   const levels = readable.value.map((item) => item.level);
@@ -119,9 +119,58 @@ const worst = computed(() => {
   if (levels.every((level) => level === 'pending')) return 'pending' as const;
   return 'ok' as const;
 });
-const ballColor = computed(() => levelColor(worst.value));
-
 const alertCount = computed(() => readable.value.filter((item) => isAlert(item, settings.value)).length);
+
+/** CPA 实例（面板里的独立分区） */
+const cpaInstances = computed(() => state.value?.cpa?.instances ?? []);
+
+/** CPA 实例显示名：优先供应商名，否则用去掉协议的地址。 */
+function cpaName(inst: CpaInstance): string {
+  if (inst.provider?.name) return inst.provider.name;
+  return String(inst.baseURL || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+}
+
+/** CPA 的 level 字符串 → 面板/球的四档语义 */function cpaLevel(level: string): 'ok' | 'low' | 'empty' | 'error' | 'pending' {
+  if (level === 'ok') return 'ok';
+  if (level === 'low') return 'low';
+  if (level === 'exhausted') return 'empty';
+  if (level === 'nokey') return 'pending';
+  return 'error';
+}
+
+/** 统一球列表：钱包站点 + CPA 实例，一个实例一个球（后端已算好，前端不再聚合）。 */
+const balls = computed(() => state.value?.balls ?? []);
+
+/** rail 总高：球 46 + 间距 6，用于贴边时算可拖范围。 */
+const PILL_H = 46;
+const PILL_GAP = 6;
+const railHeight = computed(() => Math.max(PILL_H, balls.value.length * (PILL_H + PILL_GAP) - PILL_GAP));
+
+/**
+ * 点某个球：面板只显示这一条。
+ * 比滚动定位更直接——不用猜用户想不想看别的站点，返回按钮一下就能回到全部。
+ */
+function pickBall(id: string) {
+  ui.activeBall = ui.activeBall === id ? null : id;
+  if (!ui.open) togglePanel(true);
+  nextTick(clampPanel);
+}
+
+/** 当前聚焦的球（null = 显示全部） */
+const focusedBall = computed(() => balls.value.find((b) => b.id === ui.activeBall) ?? null);
+/** 聚焦到某个钱包站点时，只渲染那一条 */
+const focusedWallet = computed(() => (focusedBall.value?.kind === 'wallet' ? readable.value.find((i) => i.key === focusedBall.value!.key) ?? null : null));
+/** 聚焦到某个 CPA 实例时，只渲染那一条 */
+const focusedCpa = computed(() => (focusedBall.value?.kind === 'cpa' ? cpaInstances.value.find((i) => i.key === focusedBall.value!.key) ?? null : null));
+/** 面板是否处于「单条聚焦」模式 */
+const focused = computed(() => focusedBall.value !== null);
+/** 单条模式下的标题 */
+const focusTitle = computed(() => focusedBall.value?.name ?? '');
+
+function clearFocus() {
+  ui.activeBall = null;
+  nextTick(clampPanel);
+}
 
 const title = computed(() => {
   const parts = [`${lang.value.t('中转余额', 'Relay balance')} · ${levelText(worst.value, lang.value)}`];
@@ -191,8 +240,9 @@ const viewportH = ref(window.innerHeight);
 const panelW = computed(() => Math.max(220, Math.min(PANEL_W, viewportW.value - 16)));
 
 function clampBall() {
+  const h = railHeight.value;
   ui.bx = Math.max(8, Math.min(ui.bx, viewportW.value - BALL - 8));
-  ui.by = Math.max(8, Math.min(ui.by, viewportH.value - BALL - 8));
+  ui.by = Math.max(8, Math.min(ui.by, viewportH.value - h - 8));
 }
 function clampPanel() {
   const w = panelW.value;
@@ -245,12 +295,18 @@ function onBallUp() {
   ballDrag = null;
   window.removeEventListener('pointermove', onBallMove);
   window.removeEventListener('pointerup', onBallUp);
-  if (!moved) togglePanel();
+  if (moved) snapToEdge();
+  // 没拖动 = 点击某个球：打开面板并定位到那一条
   saveUiSoon();
 }
-/** 键盘激活产生的 click（detail=0）；鼠标点击已在 pointerup 处理，避免双触发。 */
-function onBallClick(event: MouseEvent) {
-  if (event.detail === 0) togglePanel();
+
+/** 松手吸附：落在屏幕左半边贴左，右半边贴右（整体一起动，不各自吸附）。 */
+function snapToEdge() {
+  const centerX = ui.bx + BALL / 2;
+  ui.side = centerX < viewportW.value / 2 ? 'left' : 'right';
+  ui.bx = ui.side === 'left' ? 12 : viewportW.value - BALL - 12;
+  clampBall();
+  if (ui.open) nextTick(clampPanel);
 }
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && ui.open) {
@@ -303,7 +359,7 @@ function onResize() {
 }
 
 const panelStyle = computed(() => ({ left: `${ui.px}px`, top: `${ui.py}px`, width: `${panelW.value}px` }));
-const ballStyle = computed(() => ({ left: `${ui.bx}px`, top: `${ui.by}px` }));
+const railStyle = computed(() => ({ left: `${ui.bx}px`, top: `${ui.by}px` }));
 
 let pollTimer = 0;
 let tickTimer = 0;
@@ -350,24 +406,19 @@ onUnmounted(() => {
 
 <template>
   <div class="gdw-root" :class="{ 'is-dark': isDark }" :style="{ zIndex: rootZ || undefined }">
-    <button
-      class="gdw-ball"
-      type="button"
-      :style="{ ...ballStyle, '--gdw-ball-color': ballColor }"
-      :title="title"
-      :aria-label="title"
-      :aria-expanded="ui.open"
-      @pointerdown="beginBallDrag"
-      @click="onBallClick"
-    >
-      <span class="gdw-ball-value">{{ ballText }}</span>
-      <span v-if="alertCount > 0" class="gdw-ball-dot" />
-    </button>
+    <div class="gdw-rail-wrap" :style="railStyle" @pointerdown="beginBallDrag">
+      <BallRail :balls="balls" :lang="lang" :side="ui.side" :active-id="ui.activeBall" @pick="pickBall" />
+    </div>
 
     <section v-if="ui.open" ref="panelEl" class="gdw-panel" :style="panelStyle" role="dialog" aria-label="中转余额">
       <header class="gdw-hd" @pointerdown="beginPanelDrag">
-        <div class="gdw-hd-title">{{ lang.t('中转余额', 'Relay balance') }}</div>
-        <div class="gdw-hd-sum">
+        <div class="gdw-hd-title">
+          <button v-if="focused" type="button" class="gdw-back" :title="lang.t('返回全部', 'Back to all')" @click="clearFocus">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+          </button>
+          <span>{{ focused ? focusTitle : lang.t('供应商总览', 'Providers') }}</span>
+        </div>
+        <div v-if="!focused" class="gdw-hd-sum">
           <span v-if="overall.cny" class="gdw-hd-amt">{{ fmtMoney(overall.cny, lang) }}</span>
           <span v-if="overall.usd" class="gdw-hd-amt">+{{ fmtMoney(overall.usd, lang) }}</span>
           <span v-if="!overall.cny && !overall.usd" class="gdw-hd-amt muted">—</span>
@@ -394,12 +445,57 @@ onUnmounted(() => {
           <button type="button" class="gdw-btn primary" @click="openSettings">{{ lang.t('打开设置', 'Open settings') }}</button>
         </div>
         <template v-else>
-          <div v-if="readable.length === 0" class="gdw-empty">
+          <div v-if="!focused && readable.length === 0" class="gdw-empty">
             <p>{{ lang.t('这些站点都读不到余额', 'None of these sites expose a balance') }}</p>
             <p class="gdw-muted">{{ lang.t('去设置页看看每个站点的探测结果。', 'Open Settings to see the probe result for each site.') }}</p>
           </div>
-          <SiteCard v-for="inst in readable" :key="inst.key" :inst="inst" :settings="settings" :lang="lang" :now="now" />
-          <button v-if="unreadable.length > 0" type="button" class="gdw-unreadable" @click="openSettings">
+          <!-- 聚焦模式：只显示被点的那一条 -->
+          <SiteCard v-if="focusedWallet" :inst="focusedWallet" :settings="settings" :lang="lang" :now="now" :default-open="true" />
+
+          <template v-if="!focused">
+            <div v-for="inst in readable" :key="inst.key" :data-ball-id="`wallet:${inst.key}`" class="gdw-anchor">
+              <SiteCard :inst="inst" :settings="settings" :lang="lang" :now="now" />
+            </div>
+          </template>
+          <!-- CPA（CliProxyAPI）额度：与余额分开显示，不聚合成一个数字 -->
+          <div v-if="focusedCpa" class="gdw-cpa-sec">
+            <div class="gdw-cpa-card">
+              <div class="gdw-cpa-hd">
+                <span class="gdw-cpa-name" :title="focusedCpa.baseURL">{{ cpaName(focusedCpa) }}</span>
+                <span class="gdw-cpa-pct" :style="{ color: levelColor(cpaLevel(focusedCpa.level.level)) }">
+                  {{ focusedCpa.level.remaining === null ? '—' : `${Math.round(focusedCpa.level.remaining)}%` }}
+                </span>
+              </div>
+              <div class="gdw-cpa-meta">
+                <span v-if="focusedCpa.level.level === 'nokey'" class="gdw-cpa-warn">{{ lang.t('未配置管理密钥', 'no management key') }}</span>
+                <span v-else-if="focusedCpa.quota?.error" class="gdw-cpa-warn">{{ focusedCpa.quota.error.message }}</span>
+                <span v-else>{{ lang.t(`${focusedCpa.quota?.accounts?.length ?? 0} 个账号`, `${focusedCpa.quota?.accounts?.length ?? 0} accounts`) }}</span>
+                <span class="gdw-cpa-ago">{{ fmtAgo(focusedCpa.quota?.fetchedAt ?? 0, lang, now) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="!focused && cpaInstances.length > 0" class="gdw-cpa-sec">
+            <div class="gdw-cpa-sec-hd">
+              {{ lang.t('CPA 额度', 'CPA quota') }}
+              <span class="gdw-cpa-sec-sub">{{ lang.t(`${cpaInstances.length} 个实例`, `${cpaInstances.length} instances`) }}</span>
+            </div>
+            <div v-for="inst in cpaInstances" :key="inst.key" :data-ball-id="`cpa:${inst.key}`" class="gdw-cpa-card">
+              <div class="gdw-cpa-hd">
+                <span class="gdw-cpa-name" :title="inst.baseURL">{{ cpaName(inst) }}</span>
+                <span class="gdw-cpa-pct" :style="{ color: levelColor(cpaLevel(inst.level.level)) }">
+                  {{ inst.level.remaining === null ? '—' : `${Math.round(inst.level.remaining)}%` }}
+                </span>
+              </div>
+              <div class="gdw-cpa-meta">
+                <span v-if="inst.level.level === 'nokey'" class="gdw-cpa-warn">{{ lang.t('未配置管理密钥', 'no management key') }}</span>
+                <span v-else-if="inst.quota?.error" class="gdw-cpa-warn">{{ inst.quota.error.message }}</span>
+                <span v-else>{{ lang.t(`${inst.quota?.accounts?.length ?? 0} 个账号`, `${inst.quota?.accounts?.length ?? 0} accounts`) }}</span>
+                <span class="gdw-cpa-ago">{{ fmtAgo(inst.quota?.fetchedAt ?? 0, lang, now) }}</span>
+              </div>
+            </div>
+          </div>
+          <button v-if="!focused && unreadable.length > 0" type="button" class="gdw-unreadable" @click="openSettings">
             <span>{{ lang.t(`另有 ${unreadable.length} 个站点无法识别`, `${unreadable.length} more not readable`) }}</span>
             <span class="gdw-unreadable-reason">{{ unreadableReason }}</span>
             <span class="gdw-unreadable-go">{{ lang.t('前往设置查看详情 ›', 'Details in Settings ›') }}</span>
@@ -407,8 +503,9 @@ onUnmounted(() => {
         </template>
       </div>
 
-      <footer class="gdw-ft" @click="openSettings">
-        <span>{{ lang.t(`${readable.length} 个站点`, `${readable.length} sites`) }}{{ alertCount > 0 ? lang.t(` · ${alertCount} 个需注意`, ` · ${alertCount} need attention`) : '' }}</span>
+      <footer class="gdw-ft" @click="focused ? clearFocus() : openSettings()">
+        <span v-if="focused">{{ lang.t('只看这一条 · 点此返回全部', 'Single item · click for all') }}</span>
+        <span v-else>{{ lang.t(`${readable.length} 个站点 · ${cpaInstances.length} 个 CPA`, `${readable.length} sites · ${cpaInstances.length} CPA`) }}{{ alertCount > 0 ? lang.t(` · ${alertCount} 个需注意`, ` · ${alertCount} need attention`) : '' }}</span>
         <span class="gdw-ft-link">{{ fmtAgo(state?.lastRefreshedAt ?? 0, lang, now) }}</span>
       </footer>
     </section>

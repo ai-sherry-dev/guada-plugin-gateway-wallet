@@ -9,9 +9,16 @@ import Sparkline from './Sparkline.vue';
  * 一个站点的账本卡：余额 / 今日实扣 / 累计已用三个数字 + 可撑天数 + 趋势 + 令牌信息 + token 桶。
  * 站点没公布的字段显示「—」，错误时保留上次数字并说明原因。
  */
-const props = defineProps<{ inst: InstanceState; settings: PluginState['settings']; lang: Lang; now: number }>();
+const props = defineProps<{
+	inst: InstanceState;
+	settings: PluginState['settings'];
+	lang: Lang;
+	now: number;
+	/** 单条聚焦时默认展开（此时它是面板里唯一的内容） */
+	defaultOpen?: boolean;
+}>();
 
-const open = ref(false);
+const open = ref(props.defaultOpen === true);
 const wallet = computed(() => props.inst.wallet);
 const color = computed(() => levelColor(props.inst.level));
 const alert = computed(() => isAlert(props.inst, props.settings));

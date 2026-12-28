@@ -42,21 +42,38 @@
 .gdw-page *, .gdw-page *::before, .gdw-page *::after { box-sizing: border-box; }
 .gdw-root button, .gdw-root input, .gdw-page button, .gdw-page input { font-family: inherit; }
 
-/* ── 小球 ── */
-.gdw-ball {
-  pointer-events: auto; position: absolute; width: 50px; height: 50px; padding: 0;
-  border: 2px solid var(--gdw-ball-color, var(--g-fg3)); border-radius: 50%;
-  background: var(--g-bg); color: var(--g-fg);
-  backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4);
-  display: grid; place-items: center; cursor: grab; user-select: none; touch-action: none;
+/* ── 悬浮球：分离式竖排（一个实例一个球，整体拖拽） ── */
+.gdw-rail-wrap {
+  pointer-events: auto; position: absolute; width: 56px;
   z-index: 2147483000; -webkit-app-region: no-drag;
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--gdw-ball-color, #999) 16%, transparent), 0 10px 24px rgba(0, 0, 0, 0.18);
-  transition: transform 0.15s, box-shadow 0.2s;
+  cursor: grab; touch-action: none; user-select: none;
 }
-.gdw-ball:hover { transform: translateY(-1px); }
-.gdw-ball:active { cursor: grabbing; transform: none; }
-.gdw-ball-value { font-size: 12px; font-weight: 700; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; }
-.gdw-ball-dot { position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border-radius: 50%; background: var(--g-warn); border: 2px solid var(--g-bg); }
+.gdw-rail-wrap:active { cursor: grabbing; }
+.gdw-rail { display: flex; flex-direction: column; gap: 6px; }
+
+.gdw-pill {
+  position: relative; width: 56px; height: 46px; padding: 3px 2px 2px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  border: 1.5px solid color-mix(in srgb, var(--gdw-pill-color, #999) 55%, transparent);
+  border-radius: 12px; background: var(--g-bg); color: var(--g-fg);
+  backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  cursor: grab; user-select: none; touch-action: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14);
+  transition: transform 0.14s, box-shadow 0.18s, border-color 0.18s;
+}
+.gdw-pill:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18); }
+.gdw-pill:active { transform: none; cursor: grabbing; }
+.gdw-pill.is-active { border-color: var(--gdw-pill-color, #999); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gdw-pill-color, #999) 22%, transparent), 0 8px 20px rgba(0, 0, 0, 0.16); }
+.gdw-pill-logo { width: 16px; height: 16px; object-fit: contain; border-radius: 3px; flex: 0 0 auto; }
+.gdw-pill-text { font-size: 9px; font-weight: 700; letter-spacing: 0.2px; color: color-mix(in srgb, var(--gdw-pill-color, #999) 80%, var(--g-fg)); }
+.gdw-pill-val {
+  font-size: 10.5px; font-weight: 700; line-height: 1; letter-spacing: -0.2px;
+  font-variant-numeric: tabular-nums; max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--gdw-pill-color, var(--g-fg));
+}
+/* 贴左边时，球的信息区朝右对齐，避免文字贴屏幕边缘 */
+.gdw-rail.side-left .gdw-pill { border-radius: 12px; }
+.gdw-rail.side-right .gdw-pill { border-radius: 12px; }
 
 /* ── 面板 ── */
 .gdw-panel {
@@ -232,3 +249,25 @@
 .gdw-page .gdw-site-logo { width: 18px; height: 18px; }
 /* 面板 logo 代替状态点后，状态改由卡片描边 + 余额颜色表达，这里保留一个小色点在最右 */
 .gdw-site-card-hd .gdw-site-logo + .gdw-site-card-name { margin-left: 1px; }
+
+/* ── 面板里的 CPA 分区（与余额分区并列，不聚合） ── */
+.gdw-anchor { display: contents; }
+.gdw-cpa-sec { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--g-bd); }
+.gdw-cpa-sec-hd { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; font-size: 11px; font-weight: 700; color: var(--g-fg3); }
+.gdw-cpa-sec-sub { font-weight: 500; }
+.gdw-cpa-card { padding: 7px 9px; border: 1px solid var(--g-bd); border-radius: 9px; background: var(--g-sticky, transparent); margin-bottom: 6px; }
+.gdw-cpa-hd { display: flex; align-items: center; gap: 6px; }
+.gdw-cpa-name { font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gdw-cpa-pct { margin-left: auto; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gdw-cpa-meta { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 10.5px; color: var(--g-fg3); }
+.gdw-cpa-warn { color: var(--g-bad); }
+.gdw-cpa-ago { margin-left: auto; }
+
+/* ── 面板标题栏的「返回全部」 ── */
+.gdw-back { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-right: 2px; padding: 0; border: none; border-radius: 5px; background: transparent; color: var(--g-fg3); cursor: pointer; }
+.gdw-back:hover { background: var(--g-sticky, rgba(0, 0, 0, 0.05)); color: var(--g-fg); }
+.gdw-hd-title { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.gdw-hd-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── CPA 实例卡片的「CPA」徽章（没有官方 logo，用等宽标签代替） ── */
+.gdw-cpa-badge { display: inline-flex; align-items: center; justify-content: center; height: 18px; padding: 0 5px; border-radius: 5px; background: color-mix(in srgb, #6366f1 16%, transparent); color: #4f46e5; font-size: 9.5px; font-weight: 800; letter-spacing: 0.4px; flex: 0 0 auto; }

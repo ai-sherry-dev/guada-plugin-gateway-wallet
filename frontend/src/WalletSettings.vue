@@ -180,6 +180,72 @@ const candidates = computed(() => state.value?.candidates ?? []);
     .filter((row) => row.connected || row.disabled);
 });
 
+/* ── CPA（CliProxyAPI）实例：可以有多个，各配各的管理密钥 ── */
+const cpaInstances = computed(() => state.value?.cpa?.instances ?? []);
+/** 弹窗状态：editing === null 表示「添加」，否则是在配置该实例 */
+const cpaDialogOpen = ref(false);
+const cpaEditing = ref<{ baseURL: string } | null>(null);
+const cpaUrl = ref('');
+const cpaKey = ref('');
+const cpaDialogError = ref('');
+
+const cpaDialogTitle = computed(() =>
+	cpaEditing.value === null ? lang.value.t('添加 CPA 实例', 'Add a CPA instance') : lang.value.t('配置 CPA 密钥', 'Configure CPA key'),
+);
+
+function openCpaAdd() {
+	cpaEditing.value = null;
+	cpaUrl.value = '';
+	cpaKey.value = '';
+	cpaDialogError.value = '';
+	cpaDialogOpen.value = true;
+}
+
+function openCpaKey(inst: { baseURL: string }) {
+	cpaEditing.value = inst;
+	cpaUrl.value = inst.baseURL;
+	cpaKey.value = '';
+	cpaDialogError.value = '';
+	cpaDialogOpen.value = true;
+}
+
+const cpaCanSubmit = computed(() => !busy.value && cpaUrl.value.trim() !== '' && (cpaEditing.value !== null || cpaKey.value.trim() !== ''));
+
+async function submitCpa() {
+	if (!cpaCanSubmit.value) return;
+	cpaDialogError.value = '';
+	const ok = await run(async () =>
+		applyState(await api.saveCpaInstance({ baseURL: cpaUrl.value.trim(), managementKey: cpaKey.value.trim() })),
+	);
+	if (ok) {
+		cpaDialogOpen.value = false;
+		flash(cpaEditing.value === null ? lang.value.t('CPA 实例已添加', 'CPA instance added') : lang.value.t('密钥已保存', 'Key saved'));
+	} else {
+		cpaDialogError.value = error.value;
+	}
+}
+
+async function removeCpa(inst: { baseURL: string }) {
+	await run(async () => applyState(await api.saveCpaInstance({ baseURL: inst.baseURL, remove: true })), lang.value.t('已移除', 'Removed'));
+}
+
+/** CPA 实例显示名：优先供应商名，否则去掉协议的地址 */
+function cpaName(inst: { baseURL: string; provider?: { name: string } | null }): string {
+	if (inst.provider?.name) return inst.provider.name;
+	return String(inst.baseURL || '')
+		.replace(/^https?:\/\//, '')
+		.replace(/\/+$/, '');
+}
+
+/** CPA level → 四档语义（与钱包一致） */
+function cpaLevel(level: string): 'ok' | 'low' | 'empty' | 'error' | 'pending' {
+	if (level === 'ok') return 'ok';
+	if (level === 'low') return 'low';
+	if (level === 'exhausted') return 'empty';
+	if (level === 'nokey') return 'pending';
+	return 'error';
+}
+
 /** 认不出的原因一句话。 */
 function reasonText(reason: string): string {
   const zh = lang.value.zh;
@@ -346,6 +412,41 @@ onUnmounted(() => {
       </div>
     </section>
 
+    <!-- CPA 实例（CliProxyAPI）：独立数据源，与中转站余额并列 -->
+    <section class="gdw-section">
+      <div class="gdw-section-hd">
+        <h3>{{ lang.t('CPA 额度', 'CPA quota') }}</h3>
+        <GdButton size="small" type="primary" @click="openCpaAdd">{{ lang.t('添加 CPA', 'Add CPA') }}</GdButton>
+      </div>
+
+      <p v-if="cpaInstances.length === 0" class="gdw-empty-line">
+        {{ lang.t('还没有 CPA 实例。添加 CliProxyAPI 的地址与管理密钥后，每个实例会在悬浮窗里单独占一个球。', 'No CPA instances yet. Add a CliProxyAPI base URL and management key; each instance gets its own floating ball.') }}
+      </p>
+
+      <div class="gdw-grid">
+        <article v-for="inst in cpaInstances" :key="inst.key" class="gdw-site-card">
+          <header class="gdw-site-card-hd">
+            <span class="gdw-cpa-badge">CPA</span>
+            <b class="gdw-site-card-name" :title="inst.baseURL">{{ cpaName(inst) }}</b>
+            <span class="gdw-site-card-amt" :style="{ color: levelColor(cpaLevel(inst.level.level)) }">
+              {{ inst.level.remaining === null ? '—' : `${Math.round(inst.level.remaining)}%` }}
+            </span>
+          </header>
+          <div class="gdw-site-card-tags">
+            <GdTag size="small" type="info">{{ lang.t(`${inst.quota?.accounts?.length ?? 0} 个账号`, `${inst.quota?.accounts?.length ?? 0} accounts`) }}</GdTag>
+            <GdTag v-if="!inst.hasKey" size="small" type="warning">{{ lang.t('缺管理密钥', 'no key') }}</GdTag>
+            <GdTag v-if="inst.quota?.stale" size="small" type="warning">{{ lang.t('旧数据', 'stale') }}</GdTag>
+          </div>
+          <p class="gdw-site-card-err" v-if="inst.quota?.error">{{ inst.quota.error.message }}</p>
+          <footer class="gdw-site-card-ft">
+            <span class="gdw-site-card-key">{{ inst.hasKey ? lang.t('已保存密钥', 'key saved') : lang.t('未设置密钥', 'no key') }}</span>
+            <GdButton size="small" @click="openCpaKey(inst)">{{ lang.t('配置', 'Configure') }}</GdButton>
+            <GdButton size="small" type="danger" :disabled="busy" @click="removeCpa(inst)">{{ lang.t('移除', 'Remove') }}</GdButton>
+          </footer>
+        </article>
+      </div>
+    </section>
+
     <!-- 自动发现：分组卡片 -->
     <section class="gdw-section">
       <div class="gdw-section-hd">
@@ -392,6 +493,25 @@ onUnmounted(() => {
       {{ lang.t('颜色：绿 正常，黄 余额偏低 / 可撑天数不足 / 刷新失败（仍显示上次数字），红 耗尽或读取失败，灰 读取中。今日实扣来自站点日志接口，站点不开放时会显示「—」。', 'Colors: green ok, yellow low balance / few days left / refresh failed (last numbers kept), red empty or failed, gray loading. Daily spend comes from the site log API and shows “—” when unavailable.') }}
     </section>
   </div>
+
+    <!-- CPA 弹窗（添加 / 配置密钥） -->
+    <GdDialog v-model="cpaDialogOpen" :title="cpaDialogTitle" size="sm" append-to-body>
+      <div class="gdw-dialog">
+        <GdFormField :label="lang.t('CPA 地址', 'CPA base URL')" required>
+          <GdInput v-model="cpaUrl" placeholder="http://127.0.0.1:8317" :disabled="cpaEditing !== null" @keydown.enter="submitCpa" />
+        </GdFormField>
+        <GdFormField :label="lang.t('管理密钥', 'Management key')" :error="cpaDialogError">
+          <GdInput v-model="cpaKey" type="password" :placeholder="cpaEditing ? lang.t('留空则保留已保存的密钥', 'leave blank to keep') : 'management key'" @keydown.enter="submitCpa" />
+        </GdFormField>
+        <p class="gdw-dialog-note">
+          {{ lang.t('管理密钥存在本机插件数据目录，只在后端作为请求头使用；每个 CPA 实例在悬浮窗里单独占一个球。', 'The key stays in the local plugin data directory and is only used as a request header. Each CPA instance gets its own floating ball.') }}
+        </p>
+      </div>
+      <template #footer>
+        <GdButton :disabled="busy" @click="cpaDialogOpen = false">{{ lang.t('取消', 'Cancel') }}</GdButton>
+        <GdButton type="primary" :loading="busy" :disabled="!cpaCanSubmit" @click="submitCpa">{{ lang.t('保存', 'Save') }}</GdButton>
+      </template>
+    </GdDialog>
 
     <!-- 站点弹窗（Key / 新增） -->
     <SiteDialog

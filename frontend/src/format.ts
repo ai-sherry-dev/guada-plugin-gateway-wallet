@@ -11,15 +11,18 @@ export function langOf(locale: string | null | undefined): Lang {
 }
 
 /** 金额展示：CNY 用 ¥、USD 用 $，小于 1 保留 4 位；未知币种退成「N 币种」。缺值「—」。 */
-export function fmtMoney(value: Money | null | undefined, lang?: Lang): string {
+export function fmtMoney(value: Money | null | undefined, lang?: Lang, opts?: { compact?: boolean }): string {
   if (!value) return '—';
   const fixed = (n: number) => (n !== 0 && Math.abs(n) < 1 ? n.toFixed(4) : n.toFixed(2));
+  // compact：给悬浮球这种小尺寸用，一位小数（大额取整），避免 ¥1234.56 撑爆球
+  const compact = (n: number) => (Math.abs(n) >= 1000 ? String(Math.round(n)) : Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(1));
+  const fmt = opts?.compact ? compact : fixed;
   if (typeof value.display === 'number') {
     const symbol = (value.currency || 'CNY') === 'USD' ? '$' : '¥';
-    return `${symbol}${fixed(value.display)}`;
+    return `${symbol}${fmt(value.display)}`;
   }
-  if (typeof value.usd === 'number') return `${value.currency === 'CNY' ? '¥' : '$'}${fixed(value.usd)}`;
-  if (typeof value.other === 'number') return `${fixed(value.other)} ${value.currency || ''}`.trim();
+  if (typeof value.usd === 'number') return `${value.currency === 'CNY' ? '¥' : '$'}${fmt(value.usd)}`;
+  if (typeof value.other === 'number') return `${fmt(value.other)} ${value.currency || ''}`.trim();
   if (typeof value.quota === 'number') return lang?.zh === false ? `${value.quota.toLocaleString()} quota` : `${value.quota.toLocaleString()} 额度`;
   return '—';
 }
@@ -141,6 +144,9 @@ export interface Api {
   saveManual: (args: { origin: string; apiKey?: string; name?: string; remove?: boolean }) => Promise<PluginState>;
   updateSettings: (patch: Partial<PluginState['settings']>) => Promise<PluginState>;
   setProvider: (args: { providerId: string; enabled: boolean }) => Promise<PluginState>;
+  saveCpaInstance: (args: { baseURL: string; managementKey?: string; remove?: boolean; unignore?: boolean }) => Promise<PluginState>;
+  updateCpaSettings: (patch: { refreshMinutes?: number; lowPct?: number }) => Promise<PluginState>;
+  enableCpaUsage: (args: { baseURL: string }) => Promise<PluginState>;
   loadHostProviders: () => Promise<HostProvider[] | null>;
 }
 
@@ -160,6 +166,10 @@ export function createApi(pluginId: string, host: PluginHost | null): Api {
     saveManual: (args) => call<PluginState>('save_manual', args),
     updateSettings: (patch) => call<PluginState>('update_settings', patch),
     setProvider: (args) => call<PluginState>('set_provider', args),
+    // CPA（CliProxyAPI）实例：与钱包站点分开管理，支持多个实例
+    saveCpaInstance: (args) => call<PluginState>('save_cpa_instance', args),
+    updateCpaSettings: (patch) => call<PluginState>('update_cpa_settings', patch),
+    enableCpaUsage: (args) => call<PluginState>('enable_cpa_usage', args),
     loadHostProviders: async () => {
       const base = shared?.pluginApi;
       if (!base) return null;
