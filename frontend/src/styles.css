@@ -225,3 +225,10 @@
 .gdw-section-hd h3 { margin: 0; font-size: 14.5px; font-weight: 700; letter-spacing: -0.2px; }
 .gdw-section-hd > .gd-btn, .gdw-section-hd > button { margin-left: auto; }
 .gdw-section-hd .gdw-info { margin-left: -4px; }
+
+/* ── 面板软件官方 logo（按 scheme：DeepSeek / New API / Sub2API） ── */
+.gdw-site-logo { width: 17px; height: 17px; flex: 0 0 auto; object-fit: contain; border-radius: 4px; }
+.gdw-mini-logo { width: 14px; height: 14px; flex: 0 0 auto; object-fit: contain; border-radius: 3px; }
+.gdw-page .gdw-site-logo { width: 18px; height: 18px; }
+/* 面板 logo 代替状态点后，状态改由卡片描边 + 余额颜色表达，这里保留一个小色点在最右 */
+.gdw-site-card-hd .gdw-site-logo + .gdw-site-card-name { margin-left: 1px; }

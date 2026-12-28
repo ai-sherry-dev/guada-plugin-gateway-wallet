@@ -82,6 +82,8 @@ export interface Candidate {
   name: string;
   origin: string;
   hasKey: boolean;
+  /** 认出的面板类型（null = 认不出） */
+  scheme?: string | null;
   reason: string;
   detail: string;
   adopted: boolean;

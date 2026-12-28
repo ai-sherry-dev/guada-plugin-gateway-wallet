@@ -28,7 +28,7 @@ class GatewayWalletPlugin {
 		this.manifest = {
 			id: PLUGIN_ID,
 			name: '中转余额',
-			version: '0.4.1',
+			version: '0.5.0',
 			description: '中转站余额悬浮窗：读 New API / Sub2API / DeepSeek 官方账本上的真实余额与今日实扣，常驻小球 + 明细面板 + 每日趋势',
 			category: 'user',
 			apiVersion: 4,

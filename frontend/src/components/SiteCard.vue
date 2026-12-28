@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import type { InstanceState, PluginState, TokenBuckets } from '../types';
 import { daysText, errorText, fmtAgo, fmtCount, fmtExpire, fmtMoney, isAlert, langOf, levelColor, levelText, schemeLabel, type Lang } from '../format';
+import { logoFor } from '../logos';
 import Sparkline from './Sparkline.vue';
 
 /**
@@ -74,8 +75,10 @@ const historyMax = computed(() => (props.inst.history.length > 0 ? Math.max(...p
 <template>
   <section class="gdw-site" :class="{ alert }">
     <header class="gdw-site-hd" @click="open = !open">
-      <i class="gdw-dot" :style="{ background: color }" />
+      <img v-if="logoFor(inst.scheme)" class="gdw-site-logo" :src="logoFor(inst.scheme)!.src" :alt="logoFor(inst.scheme)!.label" :title="logoFor(inst.scheme)!.label" />
+      <i v-else class="gdw-dot" :style="{ background: color }" />
       <b class="gdw-site-name" :title="inst.origin">{{ inst.name }}</b>
+      <i v-if="logoFor(inst.scheme)" class="gdw-dot" :style="{ background: color }" />
       <span class="gdw-chip">{{ schemeLabel(inst.scheme, lang) }}</span>
       <span class="gdw-chip" :class="inst.level === 'ok' ? 'ok' : inst.level === 'low' || inst.level === 'stale' ? 'warn' : inst.level === 'error' || inst.level === 'empty' ? 'bad' : ''">{{ levelText(inst.level, lang) }}</span>
       <span v-if="inst.daysLeft !== null" class="gdw-chip" :class="typeof inst.daysLeft === 'number' && inst.daysLeft <= settings.lowDays ? 'warn' : ''">{{ daysText(inst.daysLeft, lang) }}</span>

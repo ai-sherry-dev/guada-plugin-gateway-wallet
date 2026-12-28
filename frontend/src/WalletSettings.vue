@@ -4,6 +4,7 @@ import { createApi, daysText, errorMessage, fmtAgo, fmtMoney, langOf, levelColor
 import { useHostTheme } from './theme';
 import type { HostProvider, PluginState } from './types';
 import SiteDialog from './components/SiteDialog.vue';
+import { logoFor } from './logos';
 
 /**
  * 设置页（宿主 `settings` slot）：站点与密钥、阈值、自动发现开关。
@@ -164,13 +165,18 @@ const candidates = computed(() => state.value?.candidates ?? []);
 /** 已接入的宿主供应商（能在实例列表里对上 providerId）。 */const providerState = computed(() => {
   const disabled = new Set(state.value?.settings.disabledProviders ?? []);
   return providers.value
-    .map((provider) => ({
-      provider,
-      disabled: provider.id ? disabled.has(provider.id) : false,
-      connected: (state.value?.instances ?? []).some((item) => item.providerId === provider.id),
-      origin: String(provider.apiUrl || provider.apiBase || provider.baseUrl || ''),
-      keyHint: (state.value?.instances ?? []).find((item) => item.providerId === provider.id)?.keyHint ?? null,
-    }))
+    .map((provider) => {
+      const inst = (state.value?.instances ?? []).find((item) => item.providerId === provider.id);
+      return {
+        provider,
+        disabled: provider.id ? disabled.has(provider.id) : false,
+        connected: !!inst,
+        origin: String(provider.apiUrl || provider.apiBase || provider.baseUrl || ''),
+        keyHint: inst?.keyHint ?? null,
+        // 面板类型：已接入的从实例取，未接入的从候选里取（logo 用）
+        scheme: inst?.scheme ?? (state.value?.candidates ?? []).find((c) => c.providerId === provider.id)?.scheme ?? null,
+      };
+    })
     .filter((row) => row.connected || row.disabled);
 });
 
@@ -298,8 +304,9 @@ onUnmounted(() => {
       <div class="gdw-grid">
         <article v-for="inst in state?.instances ?? []" :key="inst.key" class="gdw-site-card" :class="{ 'is-bad': inst.level === 'error' || inst.level === 'empty' }">
           <header class="gdw-site-card-hd">
-            <i class="gdw-dot" :style="{ background: levelColor(inst.level) }" />
+            <img v-if="logoFor(inst.scheme)" class="gdw-site-logo" :src="logoFor(inst.scheme)!.src" :alt="logoFor(inst.scheme)!.label" :title="logoFor(inst.scheme)!.label" />
             <b class="gdw-site-card-name" :title="inst.origin">{{ inst.name }}</b>
+            <i class="gdw-dot" :style="{ background: levelColor(inst.level) }" :title="levelText(inst.level, lang)" />
             <span v-if="inst.wallet" class="gdw-site-card-amt" :style="{ color: levelColor(inst.level) }">{{ fmtMoney(inst.wallet.remaining, lang) }}</span>
             <span v-else class="gdw-site-card-amt muted">—</span>
           </header>
@@ -352,6 +359,7 @@ onUnmounted(() => {
       <div v-else class="gdw-mini-grid">
         <div v-for="row in providerState" :key="row.provider.id" class="gdw-mini-card">
           <div class="gdw-mini-hd">
+            <img v-if="logoFor(row.scheme)" class="gdw-mini-logo" :src="logoFor(row.scheme)!.src" :alt="logoFor(row.scheme)!.label" />
             <b :title="row.origin">{{ row.provider.name || row.provider.id }}</b>
             <GdTag size="small" :type="row.connected ? 'success' : 'info'">{{ row.connected ? lang.t('已接入', 'watched') : lang.t('已关闭', 'off') }}</GdTag>
           </div>
@@ -368,6 +376,7 @@ onUnmounted(() => {
       <div v-else class="gdw-mini-grid">
         <div v-for="item in candidates" :key="item.origin" class="gdw-mini-card is-candidate">
           <div class="gdw-mini-hd">
+            <img v-if="logoFor(item.scheme ?? null)" class="gdw-mini-logo" :src="logoFor(item.scheme ?? null)!.src" :alt="logoFor(item.scheme ?? null)!.label" />
             <b :title="item.origin">{{ item.name }}</b>
             <GdTag size="small" type="info">{{ lang.t('未接入', 'not watched') }}</GdTag>
           </div>
