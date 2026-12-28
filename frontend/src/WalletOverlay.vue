@@ -69,6 +69,38 @@ const loadError = ref('');
 const now = ref(Date.now());
 
 const instances = computed(() => state.value?.instances ?? []);
+
+/**
+ * 面板只展示「读得到东西」的站点；认不出程序 / 没有 Key / 连不上的收成底部一行小字，
+ * 点它去设置页看详情（那里有完整的探测证据）。
+ */
+const readable = computed(() => instances.value.filter((item) => item.wallet !== null && item.error === null));
+const unreadable = computed(() => instances.value.filter((item) => !(item.wallet !== null && item.error === null)));
+
+/** 不可读站点的原因归类，便于一行话说清「为什么」。 */
+const unreadableReason = computed(() => {
+  const counts = new Map<string, number>();
+  for (const item of unreadable.value) {
+    const code = item.error?.code ?? (item.hasKey ? 'unknown' : 'no-credential');
+    const label =
+      code === 'web-session-only'
+        ? lang.value.t('仅网页登录', 'web session only')
+        : code === 'not-newapi'
+          ? lang.value.t('自研面板', 'custom panel')
+          : code === 'unknown-software' || code === 'no-signature'
+            ? lang.value.t('认不出程序', 'unknown software')
+            : code === 'no-credential'
+              ? lang.value.t('没有 Key', 'no key')
+              : code === 'unreachable' || code === 'timeout'
+                ? lang.value.t('连不上', 'unreachable')
+                : code.startsWith('http-')
+                  ? `HTTP ${code.slice(5)}`
+                  : lang.value.t('读取失败', 'failed');
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([label, n]) => (n > 1 ? `${label} ${n}` : label)).join(' · ');
+});
+
 const overall = computed(() => state.value?.overall ?? { cny: null, usd: null, sites: 0, low: 0, errors: 0 });
 const settings = computed(() => state.value?.settings ?? { refreshMinutes: 10, lowCny: 5, lowUsd: 1, lowDays: 3, disabledProviders: [] });
 
@@ -78,9 +110,9 @@ const ballText = computed(() => {
   if (overall.value.usd) return fmtCompact(overall.value.usd);
   return instances.value.length === 0 ? '—' : String(instances.value.length);
 });
-/** 小球颜色取最差的那个站点：有错误/耗尽 → 红，有偏低 → 黄，否则绿。 */
+/** 小球颜色取最差的可读站点：余额耗尽/偏低才算差；认不出的站点只进底部小字，不影响配色。 */
 const worst = computed(() => {
-  const levels = instances.value.map((item) => item.level);
+  const levels = readable.value.map((item) => item.level);
   if (levels.some((level) => level === 'error' || level === 'empty')) return 'error' as const;
   if (levels.some((level) => level === 'low' || level === 'stale')) return 'low' as const;
   if (levels.length === 0) return 'pending' as const;
@@ -89,7 +121,7 @@ const worst = computed(() => {
 });
 const ballColor = computed(() => levelColor(worst.value));
 
-const alertCount = computed(() => instances.value.filter((item) => isAlert(item, settings.value)).length);
+const alertCount = computed(() => readable.value.filter((item) => isAlert(item, settings.value)).length);
 
 const title = computed(() => {
   const parts = [`${lang.value.t('中转余额', 'Relay balance')} · ${levelText(worst.value, lang.value)}`];
@@ -362,12 +394,21 @@ onUnmounted(() => {
           <button type="button" class="gdw-btn primary" @click="openSettings">{{ lang.t('打开设置', 'Open settings') }}</button>
         </div>
         <template v-else>
-          <SiteCard v-for="inst in instances" :key="inst.key" :inst="inst" :settings="settings" :lang="lang" :now="now" />
+          <div v-if="readable.length === 0" class="gdw-empty">
+            <p>{{ lang.t('这些站点都读不到余额', 'None of these sites expose a balance') }}</p>
+            <p class="gdw-muted">{{ lang.t('去设置页看看每个站点的探测结果。', 'Open Settings to see the probe result for each site.') }}</p>
+          </div>
+          <SiteCard v-for="inst in readable" :key="inst.key" :inst="inst" :settings="settings" :lang="lang" :now="now" />
+          <button v-if="unreadable.length > 0" type="button" class="gdw-unreadable" @click="openSettings">
+            <span>{{ lang.t(`另有 ${unreadable.length} 个站点无法识别`, `${unreadable.length} more not readable`) }}</span>
+            <span class="gdw-unreadable-reason">{{ unreadableReason }}</span>
+            <span class="gdw-unreadable-go">{{ lang.t('前往设置查看详情 ›', 'Details in Settings ›') }}</span>
+          </button>
         </template>
       </div>
 
       <footer class="gdw-ft" @click="openSettings">
-        <span>{{ lang.t(`${overall.sites} 个站点`, `${overall.sites} sites`) }}{{ alertCount > 0 ? lang.t(` · ${alertCount} 个需注意`, ` · ${alertCount} need attention`) : '' }}</span>
+        <span>{{ lang.t(`${readable.length} 个站点`, `${readable.length} sites`) }}{{ alertCount > 0 ? lang.t(` · ${alertCount} 个需注意`, ` · ${alertCount} need attention`) : '' }}</span>
         <span class="gdw-ft-link">{{ fmtAgo(state?.lastRefreshedAt ?? 0, lang, now) }}</span>
       </footer>
     </section>

@@ -126,6 +126,11 @@
 .gdw-site-ft { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; font-size: 10.5px; color: var(--g-fg3); }
 .gdw-link { border: none; background: none; color: var(--g-fg2); font-size: 10.5px; cursor: pointer; padding: 0; }
 .gdw-link:hover { color: var(--g-fg); }
+/* 读不到余额的站点收成一行：说明数量、原因，点它去设置页看完整探测结果 */
+.gdw-unreadable { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; margin: 2px 0 8px; padding: 7px 10px; border: 1px dashed var(--g-bd); border-radius: 10px; background: transparent; color: var(--g-fg3); font-size: 10.5px; line-height: 15px; cursor: pointer; text-align: left; }
+.gdw-unreadable:hover { color: var(--g-fg2); border-color: color-mix(in srgb, var(--g-fg3) 45%, var(--g-bd)); }
+.gdw-unreadable-reason { color: var(--g-fg3); opacity: 0.85; }
+.gdw-unreadable-go { margin-left: auto; color: var(--g-fg2); white-space: nowrap; }
 
 /* ── 设置页 ── */
 .gdw-page { max-width: 940px; padding: 6px 2px 40px; font-size: 13px; line-height: 20px; color: var(--gd-color-text, #171717); }

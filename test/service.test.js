@@ -201,6 +201,24 @@ test('评级与汇总：低于阈值算 low、CNY/USD 分开合计、天数按�
 	assert.equal(byOrigin(service.state(), sub2.origin).level, 'empty');
 });
 
+test('插件重启后自动重放上次发现的供应商（不必等用户打开面板）', async (t) => {
+	const sub2 = await createSub2();
+	t.after(() => sub2.close());
+	const dir = await tmpDir(t);
+	const first = await startService(t, dir, { p1: { apiKey: 'sk-x-4444', apiUrl: `${sub2.origin}/v1` } });
+	await first.discover({ providers: [{ id: 'p1', name: '某站', apiUrl: `${sub2.origin}/v1` }] });
+	assert.equal(first.state().instances.length, 1);
+	await first.stop();
+
+	// 新进程：只 start，不调 discover
+	const second = await startService(t, dir, { p1: { apiKey: 'sk-x-4444', apiUrl: `${sub2.origin}/v1` } });
+	const state = second.state();
+	assert.equal(state.instances.length, 1, '重启后应自动恢复站点');
+	assert.equal(state.instances[0].name, '某站');
+	assert.equal(state.instances[0].level, 'ok');
+	assert.equal(state.instances[0].wallet.remaining.display, 88.5);
+});
+
 test('设置夹取范围并持久化', async (t) => {
 	const dir = await tmpDir(t);
 	const service = await startService(t, dir);
