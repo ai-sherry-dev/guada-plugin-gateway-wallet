@@ -32,7 +32,7 @@ async function startService(t, dir, credentials = {}, extra = {}) {
 
 const byOrigin = (state, origin) => state.instances.find((item) => item.origin === origin);
 
-test('自动发现：宿主供应商 + 凭据 → 读账本；无凭据的站点标「未配置密钥」', async (t) => {
+test('自动发现：只接入认得出的账本站点；没有凭据的也接入但标「未配置密钥」', async (t) => {
 	const sub2 = await createSub2();
 	const newapi = await createNewApi();
 	t.after(() => sub2.close());
@@ -41,20 +41,19 @@ test('自动发现：宿主供应商 + 凭据 → 读账本；无凭据的站点
 	const service = await startService(t, dir, {
 		'p-sub2': { id: 'p-sub2', name: '某中转', apiUrl: `${sub2.origin}/v1`, apiKey: 'sk-sub2-9999' },
 		'p-new': { id: 'p-new', name: 'New API 站', apiUrl: `${newapi.origin}/v1`, apiKey: 'sk-new-8888' },
-		'p-nokey': { id: 'p-nokey', name: '没有密钥', apiUrl: 'https://empty.example.com/v1', apiKey: '' },
+		'p-nokey': { id: 'p-nokey', name: '没有密钥', apiUrl: `${sub2.origin}/v1`, apiKey: '' },
 	});
 	let state = await service.discover({
 		providers: [
 			{ id: 'p-sub2', name: '某中转', apiUrl: `${sub2.origin}/v1` },
 			{ id: 'p-new', name: 'New API 站', apiUrl: `${newapi.origin}/v1` },
-			{ id: 'p-nokey', name: '没有密钥', apiUrl: 'https://empty.example.com/v1' },
 			{ id: 'p-dup', name: '重复地址', apiUrl: `${sub2.origin}/v1` },
 		],
 	});
 	await service.refresh();
 	state = service.state();
 
-	assert.equal(state.instances.length, 3, '同 origin 去重');
+	assert.equal(state.instances.length, 2, '同 origin 去重；只接入认得出的两个站点');
 	const a = byOrigin(state, sub2.origin);
 	assert.equal(a.source, 'provider');
 	assert.equal(a.name, '某中转');
@@ -63,7 +62,7 @@ test('自动发现：宿主供应商 + 凭据 → 读账本；无凭据的站点
 	assert.equal(a.wallet.remaining.display, 88.5);
 	assert.equal(a.hasKey, true);
 	assert.equal(a.keyHint, 'sk-••••9999');
-	// 完整 key 不能出现在状态里（快照里只有 keyHint；配置由 dataDir 里的 0600 文件保存）
+	// 完整 key 不能出现在状态里
 	const dump = JSON.stringify(state);
 	assert.equal(dump.includes('sk-sub2-9999'), false, 'state 里不能出现完整 key');
 	assert.equal(dump.includes('sk-new-8888'), false);
@@ -71,11 +70,6 @@ test('自动发现：宿主供应商 + 凭据 → 读账本；无凭据的站点
 	const b = byOrigin(state, newapi.origin);
 	assert.equal(b.scheme, 'newapi');
 	assert.equal(b.wallet.remaining.display, 15);
-
-	const noKey = byOrigin(state, 'https://empty.example.com');
-	assert.equal(noKey.hasKey, false);
-	assert.equal(noKey.level, 'error');
-	assert.equal(noKey.error.code, 'no-credential');
 });
 
 test('手动站点：保存后立刻读账本；移除后连快照一起清掉', async (t) => {
@@ -126,18 +120,18 @@ test('自动发现开关：关掉的供应商不再出现，重新打开后回�
 	assert.equal(state.instances.length, 1);
 });
 
-test('认不出程序的站点：报 unknown-software 并带探测证据，不硬猜数字', async (t) => {
+test('认不出的站点不自动接入，而是进「候选」；手动接入后才成为站点', async (t) => {
 	const unknown = await createUnknown();
 	t.after(() => unknown.close());
 	const dir = await tmpDir(t);
 	const service = await startService(t, dir, { p1: { apiKey: 'sk-x-2222', apiUrl: `${unknown.origin}/v1` } });
-	await service.discover({ providers: [{ id: 'p1', name: '未知站', apiUrl: `${unknown.origin}/v1` }] });
-	await service.refresh();
-	const item = service.state().instances[0];
-	assert.equal(item.level, 'error');
-	assert.equal(item.error.code, 'unknown-software');
-	assert.ok(item.error.detail.includes('/v1/usage=404'), item.error.detail);
-	assert.equal(item.wallet, null);
+	const state = await service.discover({ providers: [{ id: 'p1', name: '未知站', apiUrl: `${unknown.origin}/v1` }] });
+	assert.equal(state.instances.length, 0, '认不出的不自动接入');
+	assert.equal(state.candidates.length, 1);
+	assert.equal(state.candidates[0].origin, unknown.origin);
+	assert.equal(state.candidates[0].reason, 'no-signature');
+	assert.equal(state.candidates[0].hasKey, true);
+	assert.equal(state.candidates[0].adopted, false);
 });
 
 test('刷新失败保留上次成功数字并标 stale；恢复后转回正常', async (t) => {
@@ -217,6 +211,25 @@ test('插件重启后自动重放上次发现的供应商（不必等用户打�
 	assert.equal(state.instances[0].name, '某站');
 	assert.equal(state.instances[0].level, 'ok');
 	assert.equal(state.instances[0].wallet.remaining.display, 88.5);
+});
+
+test('重启重放时也做识别：knownProviders 里认不出的站点不会被加回来', async (t) => {
+	const sub2 = await createSub2();
+	const unknown = await createUnknown();
+	t.after(() => sub2.close());
+	t.after(() => unknown.close());
+	const dir = await tmpDir(t);
+	// 模拟旧版本留下的配置：knownProviders 里混着一个认不出的站点
+	await fs.promises.writeFile(
+		path.join(dir, 'config.json'),
+		JSON.stringify({ knownProviders: [{ id: 'ok', name: '好站', apiUrl: sub2.origin }, { id: 'bad', name: '未知站', apiUrl: unknown.origin }] }),
+	);
+	const credentials = { ok: { apiKey: 'sk-ok-1111', apiUrl: `${sub2.origin}/v1` }, bad: { apiKey: 'sk-bad-2222', apiUrl: `${unknown.origin}/v1` } };
+	const service = await startService(t, dir, credentials);
+	await service.ready.catch(() => {});
+	const state = service.state();
+	assert.deepEqual(state.instances.map((item) => item.origin), [sub2.origin], '只重放认得出的站点');
+	assert.equal(state.instances[0].level, 'ok');
 });
 
 test('设置夹取范围并持久化', async (t) => {

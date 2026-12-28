@@ -128,18 +128,44 @@ function closeSite(inst: PluginState['instances'][number]) {
 const providers = ref<HostProvider[]>([]);
 /** null = 还没读到宿主列表（或读取失败），与「确实没有供应商」区分开。 */
 const providersLoaded = ref<boolean | null>(null);
-const providerState = computed(() => {
-  const disabled = new Set(state.value?.settings.disabledProviders ?? []);
-  const sites = new Set((state.value?.instances ?? []).map((item) => item.origin));
-  return providers.value.map((provider) => ({
-    provider,
-    disabled: provider.id ? disabled.has(provider.id) : false,
-    connected: (state.value?.instances ?? []).some((item) => item.providerId === provider.id),
-    origin: String(provider.apiUrl || provider.apiBase || provider.baseUrl || ''),
-    keyHint: (state.value?.instances ?? []).find((item) => item.providerId === provider.id)?.keyHint ?? null,
-    _: sites,
-  }));
+
+/** 已接入的宿主供应商（能在实例列表里对上 providerId）。 */
+const adoptedProviders = computed(() => {
+  const seen = new Set((state.value?.instances ?? []).map((item) => item.providerId).filter(Boolean));
+  return providers.value.filter((provider) => provider.id && seen.has(provider.id));
 });
+
+/** 认不出的候选：默认不接入，想试可以手动接入。 */
+const candidates = computed(() => state.value?.candidates ?? []);
+
+/** 已接入的宿主供应商（能在实例列表里对上 providerId）。 */const providerState = computed(() => {
+  const disabled = new Set(state.value?.settings.disabledProviders ?? []);
+  return providers.value
+    .map((provider) => ({
+      provider,
+      disabled: provider.id ? disabled.has(provider.id) : false,
+      connected: (state.value?.instances ?? []).some((item) => item.providerId === provider.id),
+      origin: String(provider.apiUrl || provider.apiBase || provider.baseUrl || ''),
+      keyHint: (state.value?.instances ?? []).find((item) => item.providerId === provider.id)?.keyHint ?? null,
+    }))
+    .filter((row) => row.connected || row.disabled);
+});
+
+/** 认不出的原因一句话。 */
+function reasonText(reason: string): string {
+  const zh = lang.value.zh;
+  if (reason === 'web-session-only') return zh ? '额度只对网页登录态开放' : 'quota only via web session';
+  if (reason === 'not-newapi') return zh ? '/api/status 不像 New API（自研面板）' : '/api/status is not New API';
+  if (reason === 'no-signature') return zh ? '没有已知的账本接口' : 'no known ledger endpoint';
+  if (reason === 'unreachable') return zh ? '连不上' : 'unreachable';
+  if (reason === 'ambiguous') return zh ? '探测结果不明确' : 'ambiguous probe';
+  return reason;
+}
+
+/** 用户显式把「认不出」的候选接入（当作手动站点，失败会在卡片上说明原因）。 */
+function adoptCandidate(candidate: { origin: string; name: string }) {
+  void run(async () => applyState(await api.saveManual({ origin: candidate.origin, name: candidate.name })), lang.value.t('已接入', 'Adopted'));
+}
 
 function toggleProvider(provider: HostProvider, enabled: boolean) {
   if (!provider.id) return;
@@ -277,18 +303,36 @@ onUnmounted(() => {
     <section class="gdw-card">
       <div class="gdw-card-hd">
         <h3>{{ lang.t('自动发现', 'Auto-discovery') }}</h3>
-        <span class="gdw-card-sub">{{ lang.t('读宿主的模型供应商：有 API Key 且地址能解析的会在这里列出，默认全部监控。关掉的不再读取，但保留配置可随时打开。', 'Host model providers with a key and a resolvable URL are listed here and watched by default. Turning one off stops reading it but keeps it for later.') }}</span>
+        <span class="gdw-card-sub">{{ lang.t('只自动接入**认得出账本**的宿主供应商（New API / Sub2API / DeepSeek 官方）。认不出的不会自动进来白占列表，放在下面「可接入」里等你决定。', 'Only providers whose ledger software is recognised (New API / Sub2API / DeepSeek official) are watched automatically. Unrecognised ones wait under “Available to add”.') }}</span>
       </div>
+
+      <div class="gdw-sub-title">{{ lang.t('已接入', 'Watched') }}</div>
       <div v-if="providersLoaded === false" class="gdw-blank small">{{ lang.t('读不到宿主的供应商列表（插件 API 不可用）。', 'Could not read the host provider list (plugin API unavailable).') }}</div>
-      <div v-else-if="providerState.length === 0" class="gdw-blank small">{{ lang.t('宿主还没有配置模型供应商。', 'No host model providers configured yet.') }}</div>
+      <div v-else-if="providerState.length === 0" class="gdw-blank small">{{ lang.t('还没有已接入的宿主供应商。', 'No host providers watched yet.') }}</div>
       <div v-for="row in providerState" :key="row.provider.id" class="gdw-prov">
         <span class="gdw-prov-name" :title="row.origin">{{ row.provider.name || row.provider.id }}</span>
         <span class="gdw-prov-url">{{ row.origin }}</span>
-        <span class="gdw-chip" :class="row.connected ? 'ok' : ''">{{ row.connected ? lang.t('已接入', 'watched') : lang.t('未接入', 'not watched') }}</span>
-        <button type="button" class="gdw-btn small" :disabled="busy || !row.provider.id" @click="toggleProvider(row.provider, row.disabled)">
-          {{ row.disabled ? lang.t('打开', 'Enable') : lang.t('关闭', 'Disable') }}
+        <span class="gdw-chip" :class="row.connected ? 'ok' : ''">{{ row.connected ? lang.t('已接入', 'watched') : lang.t('已关闭', 'off') }}</span>
+        <button v-if="row.connected" type="button" class="gdw-btn small" :disabled="busy" @click="toggleProvider(row.provider, false)">{{ lang.t('关闭', 'Disable') }}</button>
+        <button v-else type="button" class="gdw-btn small" :disabled="busy" @click="toggleProvider(row.provider, true)">{{ lang.t('打开', 'Enable') }}</button>
+      </div>
+
+      <div class="gdw-sub-title">
+        {{ lang.t('可接入', 'Available to add') }}
+        <span v-if="candidates.length > 0" class="gdw-sub-count">{{ candidates.length }}</span>
+      </div>
+      <div v-if="candidates.length === 0" class="gdw-blank small">
+        {{ providersLoaded === false ? lang.t('读不到宿主的供应商列表。', 'Could not read the host provider list.') : lang.t('没有待接入的供应商。', 'Nothing pending.') }}
+      </div>
+      <div v-for="item in candidates" :key="item.origin" class="gdw-prov is-candidate">
+        <span class="gdw-prov-name" :title="item.origin">{{ item.name }}</span>
+        <span class="gdw-prov-url" :title="item.detail">{{ reasonText(item.reason) }}</span>
+        <span class="gdw-chip">{{ lang.t('未接入', 'not watched') }}</span>
+        <button type="button" class="gdw-btn small" :disabled="busy || item.adopted" @click="adoptCandidate(item)">
+          {{ item.adopted ? lang.t('已手动接入', 'added') : lang.t('仍要接入', 'Add anyway') }}
         </button>
       </div>
+
       <div class="gdw-card-ft">
         <button type="button" class="gdw-btn" :disabled="busy" @click="run(async () => { await discoverFromHost(true); await loadProviders(); }, lang.t('已重新探测', 'Re-probed'))">{{ lang.t('重新探测站点', 'Re-probe sites') }}</button>
       </div>

@@ -191,3 +191,7 @@
 .gdw-page .gdw-prov:first-of-type { border-top: none; }
 .gdw-prov-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gdw-prov-url { color: var(--gd-color-text-gray, #666); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gdw-sub-title { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--gd-color-text-gray, #666); }
+.gdw-sub-title:first-of-type { margin-top: 0; }
+.gdw-sub-count { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--gd-color-surface-subtle, #f5f5f5); font-size: 11px; font-weight: 600; color: var(--gd-color-text-gray, #666); }
+.gdw-prov.is-candidate .gdw-prov-name { color: var(--gd-color-text-gray, #666); font-weight: 500; }

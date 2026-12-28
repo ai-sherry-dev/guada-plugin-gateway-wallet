@@ -76,10 +76,22 @@ export interface InstanceState {
   history: HistoryPoint[];
 }
 
+/** 宿主供应商里「认不出账本」的候选：默认不接入，用户想试可以手动接入。 */
+export interface Candidate {
+  providerId: string;
+  name: string;
+  origin: string;
+  hasKey: boolean;
+  reason: string;
+  detail: string;
+  adopted: boolean;
+}
+
 export interface PluginState {
   now: number;
   settings: { refreshMinutes: number; lowCny: number; lowUsd: number; lowDays: number; disabledProviders: string[] };
   instances: InstanceState[];
+  candidates: Candidate[];
   overall: { cny: Money | null; usd: Money | null; sites: number; low: number; errors: number };
   refreshing: boolean;
   lastRefreshedAt: number;
