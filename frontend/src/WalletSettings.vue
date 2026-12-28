@@ -109,6 +109,10 @@ async function discoverFromHost(force = false) {
 /* ── 阈值自动保存：改完停手 600ms 就写回，不用点按钮 ── */
 const saving = ref(false);
 const savedAt = ref(0);
+/** 存完多久内还显示提示（毫秒） */
+const SAVED_HINT_MS = 1600;
+const justSaved = ref(false);
+let justSavedTimer = 0;
 
 async function saveSettings() {
 	if (!dirty.value) return;
@@ -123,6 +127,11 @@ async function saveSettings() {
 		applyState(next);
 		if (state.value) Object.assign(form, state.value.settings);
 		savedAt.value = Date.now();
+		justSaved.value = true;
+		window.clearTimeout(justSavedTimer);
+		justSavedTimer = window.setTimeout(() => {
+			justSaved.value = false;
+		}, SAVED_HINT_MS);
 	} catch (error) {
 		error.value = errorMessage(error as Error, lang.value);
 	} finally {
@@ -515,9 +524,9 @@ const rows = computed<SettingRow[]>(() => {
         <span class="gdw-size-label">{{ lang.t('悬浮球尺寸', 'Ball size') }}</span>
         <GdSegmented :model-value="ballSize" :options="sizeOptions" :disabled="busy" @update:model-value="pickSize($event as 'sm' | 'md' | 'lg')" />
         <small>{{ lang.t('只影响悬浮球大小，不影响卡片内容。', 'Affects only the ball size.') }}</small>
-      </div>
-      <div class="gdw-card-ft">
-        <span class="gdw-autosave" :class="{ 'is-saving': saving }">{{ saving ? lang.t('保存中…', 'Saving…') : dirty ? lang.t('即将保存…', 'Saving soon…') : lang.t('已自动保存', 'Auto-saved') }}</span>
+        <span v-if="saving || justSaved" class="gdw-autosave" :class="{ 'is-saving': saving }">
+          {{ saving ? lang.t('保存中…', 'Saving…') : lang.t('已保存', 'Saved') }}
+        </span>
         <button type="button" class="gdw-btn" :disabled="busy || !!state?.refreshing" @click="run(async () => applyState(await api.refresh()), lang.t('已刷新', 'Refreshed'))">{{ state?.refreshing ? lang.t('刷新中…', 'Refreshing…') : lang.t('立即刷新', 'Refresh now') }}</button>
       </div>
     </section>

@@ -1,6 +1,6 @@
 {
   "name": "guada-plugin-gateway-wallet-frontend",
-  "version": "0.10.6",
+  "version": "0.10.9",
   "private": true,
   "type": "module",
   "scripts": {
