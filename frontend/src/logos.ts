@@ -10,7 +10,7 @@
 import deepseekSvg from './assets/logos/deepseek.svg?raw';
 import sub2apiSvg from './assets/logos/sub2api.svg?raw';
 import newapiPng from './assets/logos/newapi.png?inline';
-import cpaSvg from './assets/logos/cpa.svg?raw';
+import cpaPng from './assets/logos/cpa.png?inline';
 
 /** 把 SVG 源码转成可直接放在 <img src> 的 data URI（encodeURIComponent 比 base64 更小且可读）。 */
 function svgDataUri(source: string): string {
@@ -25,10 +25,9 @@ function svgDataUri(source: string): string {
 const DEEPSEEK = svgDataUri(deepseekSvg);
 const SUB2API = svgDataUri(sub2apiSvg);
 const NEWAPI = newapiPng;
-// CliProxyAPI 没有发布官方 logo（仓库 assets/logo 里只有各模型厂商图标，
-// 另两个 SVG 是合作方品牌）。这个标识是自绘的：多条订阅汇聚到一个 API 出口，
-// 只用来在列表里区分「CPA 类实例」，不代表官方视觉。
-const CPA = svgDataUri(cpaSvg);
+// CliProxyAPI 的官方标识（菱形 + 编织结）。原图只做等比缩放，颜色与渐变底都保持原样——
+// 品牌资源不做「美化」，否则就不是它的 logo 了。
+const CPA = cpaPng;
 
 export type Scheme = 'deepseek' | 'newapi' | 'sub2api' | 'cpa' | string | null;
 

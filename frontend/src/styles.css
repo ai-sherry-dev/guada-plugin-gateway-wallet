@@ -64,7 +64,7 @@
 .gdw-pill:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18); }
 .gdw-pill:active { transform: none; cursor: grabbing; }
 .gdw-pill.is-active { border-color: var(--gdw-pill-color, #999); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gdw-pill-color, #999) 22%, transparent), 0 8px 20px rgba(0, 0, 0, 0.16); }
-.gdw-pill-logo { width: 16px; height: 16px; object-fit: contain; border-radius: 3px; flex: 0 0 auto; }
+.gdw-pill-logo { width: 16px; height: 16px; object-fit: contain; flex: 0 0 auto; }
 .gdw-pill-text { font-size: 9px; font-weight: 700; letter-spacing: 0.2px; color: color-mix(in srgb, var(--gdw-pill-color, #999) 80%, var(--g-fg)); }
 .gdw-pill-val {
   font-size: 10.5px; font-weight: 700; line-height: 1; letter-spacing: -0.2px;
@@ -244,8 +244,8 @@
 .gdw-section-hd .gdw-info { margin-left: -4px; }
 
 /* ── 面板软件官方 logo（按 scheme：DeepSeek / New API / Sub2API） ── */
-.gdw-site-logo { width: 17px; height: 17px; flex: 0 0 auto; object-fit: contain; border-radius: 4px; }
-.gdw-mini-logo { width: 14px; height: 14px; flex: 0 0 auto; object-fit: contain; border-radius: 3px; }
+.gdw-site-logo { width: 17px; height: 17px; flex: 0 0 auto; object-fit: contain; }
+.gdw-mini-logo { width: 14px; height: 14px; flex: 0 0 auto; object-fit: contain; }
 .gdw-page .gdw-site-logo { width: 18px; height: 18px; }
 /* 面板 logo 代替状态点后，状态改由卡片描边 + 余额颜色表达，这里保留一个小色点在最右 */
 .gdw-site-card-hd .gdw-site-logo + .gdw-site-card-name { margin-left: 1px; }
