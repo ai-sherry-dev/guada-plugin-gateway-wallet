@@ -53,6 +53,23 @@ const keyStorageTip = computed(() => {
   return state.value?.dataDir ? `${base}\n${state.value.dataDir}` : base;
 });
 
+/* ── 悬浮球尺寸（即时生效，不需要点保存） ── */
+const sizeOptions = computed(() => [
+	{ value: 'sm' as const, label: lang.value.t('小', 'S') },
+	{ value: 'md' as const, label: lang.value.t('中', 'M') },
+	{ value: 'lg' as const, label: lang.value.t('大', 'L') },
+]);
+const ballSize = computed(() => state.value?.settings?.ballSize ?? 'md');
+
+async function pickSize(size: 'sm' | 'md' | 'lg') {
+	if (ballSize.value === size) return;
+	await run(async () => {
+		applyState(await api.updateSettings({ ballSize: size }));
+		// 悬浮球是另一个组件实例，通知它立刻重读（否则要等 30s 轮询）
+		window.dispatchEvent(new CustomEvent('gdw:settings-updated'));
+	});
+}
+
 function applyState(next: PluginState) {
   const unsaved = dirty.value;
   state.value = next;
@@ -464,6 +481,21 @@ const rows = computed<SettingRow[]>(() => {
           <input v-model.number="form.lowDays" type="number" min="0" step="1" />
           <small>{{ lang.t('按日均消耗估算，低于此值提醒，默认 3 天。', 'Estimated from daily burn; alerts below this. Default 3 days.') }}</small>
         </label>
+      </div>
+      <div class="gdw-size-row">
+        <span class="gdw-size-label">{{ lang.t('悬浮球尺寸', 'Ball size') }}</span>
+        <div class="gdw-size-opts">
+          <button
+            v-for="opt in sizeOptions"
+            :key="opt.value"
+            type="button"
+            class="gdw-size-opt"
+            :class="{ 'is-on': ballSize === opt.value }"
+            :disabled="busy"
+            @click="pickSize(opt.value)"
+          >{{ opt.label }}</button>
+        </div>
+        <small>{{ lang.t('只影响悬浮球大小，不影响卡片内容。', 'Affects only the ball size.') }}</small>
       </div>
       <div class="gdw-card-ft">
         <button type="button" class="gdw-btn primary" :disabled="!dirty || busy" @click="saveSettings">{{ lang.t('保存', 'Save') }}</button>

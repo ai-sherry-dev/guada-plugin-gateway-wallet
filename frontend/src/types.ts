@@ -93,7 +93,7 @@ export interface PluginState {
   now: number;
   /** 本机插件数据目录（保存手动添加站点的 Key） */
   dataDir?: string;
-  settings: { refreshMinutes: number; lowCny: number; lowUsd: number; lowDays: number; disabledProviders: string[] };
+  settings: { refreshMinutes: number; lowCny: number; lowUsd: number; lowDays: number; disabledProviders: string[]; ballSize?: 'sm' | 'md' | 'lg' };
   instances: InstanceState[];
   candidates: Candidate[];
   /** 统一球列表：一个实例一个球（钱包 + CPA） */

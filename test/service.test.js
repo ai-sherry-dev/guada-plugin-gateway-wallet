@@ -413,3 +413,21 @@ test('CPA 代表账号：主值取最紧窗口；有 0% 窗口的账号只在全
 	]);
 	assert.equal(withErr.account.name, 'ok');
 });
+
+test('悬浮球尺寸：三档可选，默认中，非法值回落到中', async (t) => {
+	const dir = await tmpDir(t);
+	const service = await startService(t, dir);
+	assert.equal(service.state().settings.ballSize, 'md', '默认是中档');
+
+	let state = await service.updateSettings({ ballSize: 'lg' });
+	assert.equal(state.settings.ballSize, 'lg');
+	await service.stop();
+
+	// 重启后仍然是 lg
+	const again = await startService(t, dir);
+	assert.equal(again.state().settings.ballSize, 'lg', '尺寸持久化');
+
+	// 非法值回落
+	state = await again.updateSettings({ ballSize: 'huge' });
+	assert.equal(state.settings.ballSize, 'md');
+});

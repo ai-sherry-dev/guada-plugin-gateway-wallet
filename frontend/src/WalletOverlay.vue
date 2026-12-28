@@ -73,6 +73,17 @@ const viewportH = ref(window.innerHeight);
 
 const balls = computed(() => state.value?.balls ?? []);
 
+/** 悬浮球尺寸档位（设置页可切），CSS 用 data-size 驱动三档变量 */
+const ballSize = computed(() => state.value?.settings?.ballSize ?? 'md');
+
+// 设置页改完尺寸后立即重算位置（不必等下一轮轮询）
+watch(ballSize, () => {
+	nextTick(() => {
+		clampBall();
+		saveUiSoon();
+	});
+});
+
 /** rail 总高（用于夹取） */
 const railHeight = computed(() => Math.max(PILL_H, balls.value.length * (PILL_H + PILL_GAP) - PILL_GAP));
 
@@ -208,6 +219,7 @@ onMounted(() => {
 	}, 30000);
 	window.addEventListener('resize', onResize);
 	window.addEventListener('keydown', onKeydown);
+	window.addEventListener('gdw:settings-updated', onSettingsUpdated);
 	if (hasTitlebarIcon) {
 		disposeTitlebar = props.host.registerTitlebarAction(PLUGIN_ID, () => {
 			if (balls.value.length === 0) return openSettings();
@@ -216,6 +228,11 @@ onMounted(() => {
 		});
 	}
 });
+
+/** 设置页改了尺寸/阈值：立刻重读，别等下一轮轮询 */
+function onSettingsUpdated() {
+	void loadState();
+}
 
 function onKeydown(event: KeyboardEvent) {
 	if (event.key === 'Escape' && ui.open !== null) {
@@ -230,6 +247,7 @@ onUnmounted(() => {
 	window.clearInterval(tick);
 	window.removeEventListener('resize', onResize);
 	window.removeEventListener('keydown', onKeydown);
+	window.removeEventListener('gdw:settings-updated', onSettingsUpdated);
 	try {
 		disposeTitlebar?.();
 	} catch {
@@ -239,7 +257,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="gdw-root" :class="{ 'is-dark': isDark }">
+  <div class="gdw-root" :class="{ 'is-dark': isDark }" :data-size="ballSize">
     <div ref="railEl" class="gdw-rail-wrap" :style="railStyle" @pointerdown="beginDrag">
       <BallRail
         :balls="balls"

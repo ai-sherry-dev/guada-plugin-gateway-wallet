@@ -37,7 +37,13 @@
   --g-sticky: rgba(22, 25, 31, 0.94);
   --g-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-.gdw-root { position: fixed; inset: 0; pointer-events: none; }
+.gdw-root {
+  position: fixed; inset: 0; pointer-events: none;
+  /* 悬浮球尺寸三档：默认中（比原来的 34px 稍大） */
+  --pill-h: 38px; --pill-fs: 13px; --pill-logo: 16px; --pill-pad: 0 12px 0 10px;
+}
+.gdw-root[data-size='sm'] { --pill-h: 30px; --pill-fs: 11px; --pill-logo: 13px; --pill-pad: 0 10px 0 8px; }
+.gdw-root[data-size='lg'] { --pill-h: 48px; --pill-fs: 15px; --pill-logo: 20px; --pill-pad: 0 15px 0 13px; }
 .gdw-root *, .gdw-root *::before, .gdw-root *::after,
 .gdw-page *, .gdw-page *::before, .gdw-page *::after { box-sizing: border-box; }
 .gdw-root button, .gdw-root input, .gdw-page button, .gdw-page input { font-family: inherit; }
@@ -52,10 +58,10 @@
 .gdw-rail { display: flex; flex-direction: column; gap: 6px; }
 
 .gdw-pill {
-  position: relative; height: 34px; padding: 0 11px 0 9px;
+  position: relative; height: var(--pill-h); padding: var(--pill-pad);
   display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px;
   border: 1.5px solid color-mix(in srgb, var(--gdw-pill-color, #999) 55%, transparent);
-  border-radius: 17px; background: var(--g-bg); color: var(--g-fg);
+  border-radius: calc(var(--pill-h) / 2); background: var(--g-bg); color: var(--g-fg);
   backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4);
   cursor: grab; user-select: none; touch-action: none;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14);
@@ -64,17 +70,16 @@
 .gdw-pill:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18); }
 .gdw-pill:active { transform: none; cursor: grabbing; }
 .gdw-pill.is-active { border-color: var(--gdw-pill-color, #999); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gdw-pill-color, #999) 22%, transparent), 0 8px 20px rgba(0, 0, 0, 0.16); }
-.gdw-pill-logo { width: 16px; height: 16px; object-fit: contain; flex: 0 0 auto; }
+.gdw-pill-logo { width: var(--pill-logo); height: var(--pill-logo); object-fit: contain; flex: 0 0 auto; }
 .gdw-pill-text { font-size: 10px; font-weight: 700; letter-spacing: 0.2px; color: color-mix(in srgb, var(--gdw-pill-color, #999) 80%, var(--g-fg)); }
 .gdw-pill-val {
-  font-size: 10.5px; font-weight: 700; line-height: 1; letter-spacing: -0.2px;
-  font-variant-numeric: tabular-nums; max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--pill-fs); font-weight: 700; line-height: 1; letter-spacing: -0.2px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
   color: var(--gdw-pill-color, var(--g-fg));
 }
-/* 贴左边时，球的信息区朝右对齐，避免文字贴屏幕边缘 */
-/* 胶囊两端始终圆头（半高 17px） */
+/* 胶囊两端始终圆头（跟随尺寸档位，半高） */
 .gdw-rail.side-left .gdw-pill,
-.gdw-rail.side-right .gdw-pill { border-radius: 17px; }
+.gdw-rail.side-right .gdw-pill { border-radius: calc(var(--pill-h) / 2); }
 
 /* ── 站点卡片：一个供应商一张卡 ── */
 .gdw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
@@ -266,3 +271,12 @@
 .gdw-sub-title { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--gd-color-text-gray, #666); }
 .gdw-sub-title:first-of-type { margin-top: 0; }
 .gdw-sub-count { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--gd-color-surface-subtle, #f5f5f5); font-size: 11px; font-weight: 600; color: var(--gd-color-text-gray, #666); }
+
+/* ── 悬浮球尺寸选择（设置页） ── */
+.gdw-size-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 2px; }
+.gdw-size-label { font-size: 12.5px; color: var(--gd-color-text, #171717); }
+.gdw-size-opts { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--gd-color-surface-subtle, #f3f4f6); border: 1px solid var(--gd-color-border, #e8e8e8); }
+.gdw-size-opt { min-width: 40px; padding: 3px 10px; border: none; border-radius: 6px; background: transparent; color: var(--gd-color-text-gray, #666); font: inherit; font-size: 12px; cursor: pointer; transition: background .14s, color .14s; }
+.gdw-size-opt:hover:not(:disabled) { color: var(--gd-color-text, #171717); }
+.gdw-size-opt.is-on { background: var(--gd-color-surface, #fff); color: var(--gd-color-text, #171717); font-weight: 600; box-shadow: 0 1px 3px rgba(16, 24, 40, 0.12); }
+.gdw-size-row small { font-size: 11.5px; color: var(--gd-color-text-gray, #666); }
