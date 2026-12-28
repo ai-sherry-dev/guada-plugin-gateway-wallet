@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="CPA / CliProxyAPI">
+  <title>CPA</title>
+  <desc>自制标识：多条订阅汇聚成一个 API 出口。CliProxyAPI 项目本身没有发布官方 logo。</desc>
+  <rect width="48" height="48" rx="11" fill="#0B1220" />
+  <!-- 两条输入汇聚到一点，再向右输出：表达「把多个订阅包装成一个 API」 -->
+  <path d="M11 13.5 L21.5 24 L11 34.5" fill="none" stroke="#E5EAF3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M21.5 24 H32" fill="none" stroke="#E5EAF3" stroke-width="3.4" stroke-linecap="round" />
+  <circle cx="36.4" cy="24" r="3.6" fill="#2DD4BF" />
+</svg>

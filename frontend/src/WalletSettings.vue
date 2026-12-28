@@ -339,7 +339,7 @@ const rows = computed<SettingRow[]>(() => {
 			kindLabel: 'CPA',
 			name: cpaName(inst),
 			subtitle: inst.baseURL,
-			logo: null,
+			logo: logoFor('cpa'),
 			main: inst.level.remaining === null ? '—' : `${Math.round(inst.level.remaining)}%`,
 			color: levelColor(level),
 			levelLabel: levelText(level, lang.value),
