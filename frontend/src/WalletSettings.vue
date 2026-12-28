@@ -329,7 +329,7 @@ const rows = computed<SettingRow[]>(() => {
 			],
 			error: inst.error
 				? inst.error.code === 'unknown-software'
-					? lang.value.t('认不出账本程序（不会硬猜数字）', 'Unknown ledger software (will not guess)')
+					? lang.value.t('认不出这个面板的账本接口', 'Unknown ledger endpoint for this panel')
 					: inst.error.message
 				: '',
 			keyHint: inst.keyHint ?? lang.value.t('未设置 Key', 'no key'),
@@ -390,8 +390,8 @@ const rows = computed<SettingRow[]>(() => {
   <div class="gdw-page" :class="{ 'is-dark': isDark }">
     <header class="gdw-page-hd">
       <div class="gdw-page-title">
-        <h2>{{ lang.t('中转余额', 'Relay balance') }}</h2>
-        <p>{{ lang.t('读站点账本上的真实余额与今日实扣（不是本地 token 估算）。支持 New API（含 One API 家族分支）、Sub2API、DeepSeek 官方；认不出程序时会明说，不会硬猜数字。', 'Reads the real balance and daily spend from the site ledger (not a local token estimate). Supports New API (and One API family), Sub2API and DeepSeek official. Unknown software is reported, never guessed.') }}</p>
+        <h2>{{ lang.t('供应商总览', 'Providers') }}</h2>
+        <p>{{ lang.t('余额与今日实扣直接读各面板的账本。支持 New API（含 One API 家族分支）、Sub2API、DeepSeek 官方，以及 CPA 额度。', 'Balance and daily spend are read from each panel’s own ledger. Supports New API (and the One API family), Sub2API, DeepSeek official, and CPA quota.') }}</p>
       </div>
       <div class="gdw-page-kpis">
         <div class="gdw-kpi">

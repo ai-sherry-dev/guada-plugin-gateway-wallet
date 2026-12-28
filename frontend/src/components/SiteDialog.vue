@@ -84,7 +84,9 @@ const submit = () => {
       </GdFormField>
 
       <p class="gdw-dialog-note">
-        {{ lang.t('不用选类型：插件会自己判断这是 New API / Sub2API / DeepSeek 官方还是 CPA（CliProxyAPI），认不出会说明原因，不会硬猜余额。', 'No type to pick: the plugin detects whether it is New API / Sub2API / DeepSeek official or CPA (CliProxyAPI). If it cannot, it says why instead of guessing.') }}
+        {{ mode === 'add'
+          ? lang.t('保存后自动识别面板类型（New API / Sub2API / DeepSeek 官方 / CPA），认不出会说明原因。', 'Detects the panel type on save (New API / Sub2API / DeepSeek official / CPA); if it cannot, it says why.')
+          : lang.t('密钥只存在本机插件数据目录，仅在宿主进程内作为请求头使用。', 'The key stays in the local plugin data directory and is only used as a request header in the host process.') }}
       </p>
     </div>
 
