@@ -284,10 +284,9 @@ onUnmounted(() => {
     </section>
 
     <!-- 站点：一个供应商一张卡 -->
-    <section class="gdw-card">
-      <div class="gdw-card-hd">
+    <section class="gdw-section">
+      <div class="gdw-section-hd">
         <h3>{{ lang.t('站点', 'Sites') }}</h3>
-        <span class="gdw-card-sub">{{ lang.t('一个供应商一张卡：余额、状态与操作各自独立。', 'One card per provider: balance, status and actions.') }}</span>
         <GdButton size="small" type="primary" @click="openAddDialog">{{ lang.t('添加站点', 'Add site') }}</GdButton>
         <GdTooltip placement="top" :content="keyStorageTip">
           <button type="button" class="gdw-info" :aria-label="lang.t('Key 存在哪里', 'Where keys are stored')">?</button>
@@ -341,10 +340,9 @@ onUnmounted(() => {
     </section>
 
     <!-- 自动发现：分组卡片 -->
-    <section class="gdw-card">
-      <div class="gdw-card-hd">
+    <section class="gdw-section">
+      <div class="gdw-section-hd">
         <h3>{{ lang.t('自动发现', 'Auto-discovery') }}</h3>
-        <span class="gdw-card-sub">{{ lang.t('只自动接入认得出账本的宿主供应商；认不出的放在「可接入」等你决定。', 'Only providers with a recognised ledger are watched; the rest wait under “Available to add”.') }}</span>
         <GdButton size="small" :disabled="busy" @click="run(async () => { await discoverFromHost(true); await loadProviders(); }, lang.t('已重新探测', 'Re-probed'))">{{ lang.t('重新探测', 'Re-probe') }}</GdButton>
       </div>
 
