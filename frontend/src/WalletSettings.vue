@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { createApi, daysText, errorMessage, fmtAgo, fmtMoney, langOf, levelColor, levelText, schemeLabel, type Lang } from './format';
 import { useHostTheme } from './theme';
 import type { HostProvider, PluginState } from './types';
@@ -338,6 +338,7 @@ onUnmounted(() => {
   window.clearInterval(pollTimer);
   window.clearInterval(tickTimer);
   window.clearTimeout(noticeTimer);
+  window.removeEventListener('resize', drawTreeLines);
 });
 
 /**
@@ -346,21 +347,45 @@ onUnmounted(() => {
  * 卡片结构完全一致（主值 / 标签 / 三格数据 / 底部操作），内容按类型填：
  * 中转站是「今日实扣 · 累计已用 · 可撑天数」，CPA 是「账号 · 今日请求 · 刷新」。
  */
+interface WindowRow {
+	key: string;
+	label: string;
+	remaining: number | null;
+	pct: number;
+	tone: 'ok' | 'warn' | 'bad';
+	reset: string;
+}
+
+interface AccountRow {
+	key: string;
+	name: string;
+	provider: string;
+	windows: WindowRow[];
+}
+
 interface SettingRow {
 	id: string;
 	kind: 'wallet' | 'cpa';
-	kindLabel: string;
 	name: string;
 	subtitle: string;
 	logo: { src: string; label: string } | null;
-	main: string;
-	color: string;
+	schemeLabel: string;
 	levelLabel: string;
 	bad: boolean;
-	tags: { text: string; type: 'info' | 'success' | 'warning' | 'danger' }[];
-	facts: { label: string; value: string }[];
+	/** 右侧主值 */
+	main: string;
+	mainTone: 'ok' | 'warn' | 'bad' | 'muted';
+	/** 中间摘要（收起态） */
+	summary: string;
+	/** 左侧小标签（如「官方」「New API」） */
+	badge: string;
+	/** 账号数（仅 CPA 多账户显示） */
+	countTag: string;
+	/** 多账户 CPA 才可展开 */
+	expandable: boolean;
+	expanded: boolean;
+	accounts: AccountRow[];
 	error: string;
-	keyHint: string;
 	hasKey: boolean;
 	removable: boolean;
 	removeLabel: string;
@@ -368,40 +393,133 @@ interface SettingRow {
 	remove: () => void;
 }
 
+/** 展开状态只存在内存里：每次进设置页默认收起，避免把一堆账号全摊开。 */
+const expandedIds = ref<string[]>([]);
+function toggleRow(row: SettingRow) {
+	if (!row.expandable) return;
+	expandedIds.value = expandedIds.value.includes(row.id)
+		? expandedIds.value.filter((id) => id !== row.id)
+		: [...expandedIds.value, row.id];
+	nextTick(() => drawTreeLines());
+}
+
+/* ── 账户连接线：主干锁死在图标中心，圆角弯出横接到每张账户卡左边 ── */
+const listRef = ref<HTMLElement | null>(null);
+
+/** 同步直接画（nextTick 后 DOM 已就位）：不依赖 rAF，避免后台窗口 rAF 节流 + 轮询触发取消导致连线永远不出现。 */
+function drawTreeLines() {
+	const root = listRef.value;
+	if (!root) return;
+	root.querySelectorAll('.gdw-rsvg').forEach((el) => el.remove());
+	root.querySelectorAll<HTMLElement>('.gdw-rcard.is-open').forEach((card) => {
+		const items = [...card.querySelectorAll<HTMLElement>('.gdw-racct')];
+		const icon = card.querySelector<HTMLElement>('.gdw-rlogo');
+		if (items.length === 0 || !icon) return;
+
+		const cr = card.getBoundingClientRect();
+		const iconR = icon.getBoundingClientRect();
+		const x = +(iconR.left + iconR.width / 2 - cr.left).toFixed(2);
+		const topY = +(iconR.bottom - cr.top + 4).toFixed(1);
+		const pts = items.map((el) => {
+			const r = el.getBoundingClientRect();
+			return { x: +(r.left - cr.left).toFixed(1), y: +(r.top - cr.top + r.height / 2).toFixed(1) };
+		});
+		const last = pts[pts.length - 1];
+		// 圆角半径不超过到卡边的距离，避免缩进很小时反向折回
+		const R = Math.max(3, Math.min(12, (last.x - x) * 0.6));
+
+		const ns = 'http://www.w3.org/2000/svg';
+		const svg = document.createElementNS(ns, 'svg');
+		svg.setAttribute('class', 'gdw-rsvg');
+		svg.setAttribute('width', String(Math.ceil(cr.width)));
+		svg.setAttribute('height', String(Math.ceil(cr.height)));
+		const mk = (d: string) => {
+			const p = document.createElementNS(ns, 'path');
+			p.setAttribute('d', d);
+			p.setAttribute('fill', 'none');
+			return p;
+		};
+		svg.appendChild(mk(`M ${x} ${topY} L ${x} ${last.y - R} A ${R} ${R} 0 0 0 ${x + R} ${last.y} L ${last.x} ${last.y}`));
+		for (let i = 0; i < pts.length - 1; i += 1) {
+			const t = pts[i];
+			svg.appendChild(mk(`M ${x} ${t.y - R} A ${R} ${R} 0 0 0 ${x + R} ${t.y} L ${t.x} ${t.y}`));
+		}
+		card.prepend(svg);
+	});
+}
+
+onMounted(() => {
+	drawTreeLines();
+	window.addEventListener('resize', drawTreeLines);
+});
+
+/** 窗口标签与后端 cpaWindowLabel 同一套口径（不引后端模块，保持前端独立）。 */
+function windowLabel(w: { windowType?: string; label?: string }) {
+	const t = String(w.windowType || '').toLowerCase();
+	if (t === '5h' || t === 'five_hour' || t === 'fivehour') return lang.value.t('5 小时', '5-hour');
+	if (t === '7d' || t === 'weekly' || t === 'week') return lang.value.t('周限额', 'Weekly');
+	return String(w.label || '').trim() || (t || lang.value.t('额度', 'quota'));
+}
+
+const winTone = (v: number) => (v >= 80 ? ('ok' as const) : v >= 40 ? ('warn' as const) : ('bad' as const));
+
+function fmtResetAt(ts: number | null | undefined) {
+	if (!ts) return '';
+	const d = new Date(ts);
+	const pad = (n: number) => String(n).padStart(2, '0');
+	const diff = ts - now.value;
+	const mins = Math.round(diff / 60000);
+	const rel = diff <= 0
+		? lang.value.t('已重置', 'reset')
+		: mins < 60
+			? lang.value.t(`${mins} 分钟后`, `in ${mins}m`)
+			: mins < 1440
+				? lang.value.t(`${Math.round(mins / 60)} 小时后`, `in ${Math.round(mins / 60)}h`)
+				: lang.value.t(`${Math.round(mins / 1440)} 天后`, `in ${Math.round(mins / 1440)}d`);
+	return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())} ${rel}`;
+}
+
 const rows = computed<SettingRow[]>(() => {
 	const list: SettingRow[] = [];
 
 	for (const inst of state.value?.instances ?? []) {
+		const id = `wallet:${inst.key}`;
+		const mainVal = inst.wallet ? fmtMoney(inst.wallet.remaining, lang.value) : '—';
+		const tone: SettingRow['mainTone'] =
+			inst.level === 'error' || inst.level === 'empty'
+				? 'bad'
+				: inst.level === 'low' || inst.level === 'stale'
+					? 'warn'
+					: inst.level === 'ok'
+						? 'ok'
+						: 'muted';
+		const parts = [
+			inst.wallet ? lang.value.t(`余额 ${mainVal}`, `Bal ${mainVal}`) : '',
+			inst.wallet?.todayAvailable ? lang.value.t(`今日 ${fmtMoney(inst.wallet.today, lang.value)}`, `Today ${fmtMoney(inst.wallet.today, lang.value)}`) : '',
+			inst.daysLeft !== null && inst.daysLeft !== undefined ? lang.value.t(`可撑 ${daysText(inst.daysLeft, lang.value)}`, `${daysText(inst.daysLeft, lang.value)} left`) : '',
+		].filter(Boolean);
 		list.push({
-			id: `wallet:${inst.key}`,
+			id,
 			kind: 'wallet',
-			kindLabel: lang.value.t('中转', 'relay'),
 			name: inst.name,
 			subtitle: inst.origin,
 			logo: logoFor(inst.scheme),
-			main: inst.wallet ? fmtMoney(inst.wallet.remaining, lang.value) : '—',
-			color: levelColor(inst.level),
+			schemeLabel: schemeLabel(inst.scheme, lang.value),
 			levelLabel: levelText(inst.level, lang.value),
 			bad: inst.level === 'error' || inst.level === 'empty',
-			tags: [
-				{ text: schemeLabel(inst.scheme, lang.value), type: 'info' },
-				{
-					text: levelText(inst.level, lang.value),
-					type: inst.level === 'ok' ? 'success' : inst.level === 'pending' ? 'info' : inst.level === 'low' || inst.level === 'stale' ? 'warning' : 'danger',
-				},
-				{ text: inst.source === 'manual' ? lang.value.t('手动', 'manual') : lang.value.t('自动发现', 'discovered'), type: 'info' },
-			],
-			facts: [
-				{ label: lang.value.t('今日实扣', 'today'), value: inst.wallet?.todayAvailable ? fmtMoney(inst.wallet.today, lang.value) : '—' },
-				{ label: lang.value.t('累计已用', 'used'), value: fmtMoney(inst.wallet?.used ?? null, lang.value) },
-				{ label: lang.value.t('可撑', 'left'), value: inst.daysLeft === null ? '—' : daysText(inst.daysLeft, lang.value) },
-			],
+			main: mainVal,
+			mainTone: tone,
+			summary: parts.length ? parts.join(' · ') : levelText(inst.level, lang.value),
+			badge: inst.scheme === 'deepseek' ? lang.value.t('官方', 'Official') : schemeLabel(inst.scheme, lang.value),
+			countTag: '',
+			expandable: false,
+			expanded: false,
+			accounts: [],
 			error: inst.error
 				? inst.error.code === 'unknown-software'
 					? lang.value.t('认不出这个面板的账本接口', 'Unknown ledger endpoint for this panel')
 					: inst.error.message
 				: '',
-			keyHint: inst.keyHint ?? lang.value.t('未设置 Key', 'no key'),
 			hasKey: inst.hasKey,
 			removable: true,
 			removeLabel:
@@ -416,40 +534,85 @@ const rows = computed<SettingRow[]>(() => {
 	}
 
 	for (const inst of cpaInstances.value) {
+		const id = `cpa:${inst.key}`;
 		const level = cpaLevel(inst.level.level);
-		// 与悬浮球保持一致：用「代表账号」的值与窗口，而不是实例级聚合值
-		const ball = (state.value?.balls ?? []).find((b) => b.id === `cpa:${inst.key}`);
-		const repPercent = ball?.value && ball.value.type === 'percent' ? ball.value.percent : inst.level.remaining;
-		const wins = ball?.detail?.windows ?? [];
-		const winFacts = wins.length > 0
-			? wins.slice(0, 3).map((w) => ({ label: w.label, value: w.remaining === null ? '—' : `${Math.round(w.remaining)}%` }))
-			: [
-					{ label: lang.value.t('账号', 'accounts'), value: String(inst.quota?.accounts?.length ?? 0) },
-					{ label: lang.value.t('今日请求', 'today'), value: inst.usage?.count24h ? String(inst.usage.count24h) : '—' },
-					{ label: lang.value.t('刷新', 'age'), value: fmtAgo(inst.quota?.fetchedAt ?? 0, lang.value, now.value) },
-				];
+		const rawAccounts = (inst.quota?.accounts ?? []).filter((a) => a && !a.error);
+
+		const accounts: AccountRow[] = rawAccounts.map((a, idx) => {
+			const rawWins = Array.isArray((a as { windows?: unknown[] }).windows)
+				? ((a as { windows: { windowType?: string; label?: string; remainingPercent?: number | null; resetAt?: number | null }[] }).windows)
+				: [];
+			const windows: WindowRow[] = rawWins
+				.filter((w) => w && typeof w.remainingPercent === 'number')
+				.map((w, wIdx) => {
+					const rem = w.remainingPercent as number;
+					return {
+						key: `${idx}-${wIdx}`,
+						label: windowLabel(w),
+						remaining: rem,
+						pct: Math.max(0, Math.min(100, rem)),
+						tone: winTone(rem),
+						reset: fmtResetAt(w.resetAt ?? null),
+					};
+				});
+			return {
+				key: String(a.name || idx),
+				name: String(a.name || lang.value.t('未命名账号', 'unnamed')),
+				provider: String((a as { provider?: string }).provider || ''),
+				windows,
+			};
+		});
+
+		// 代表账户：剔除有 0% 窗口的号 → 取最紧窗口最小者；全是 0% 时退回全体
+		const levelOf = (acc: AccountRow) => (acc.windows.length ? Math.min(...acc.windows.map((w) => w.remaining ?? 0)) : null);
+		const withVal = accounts.map((acc) => ({ acc, v: levelOf(acc) })).filter((x): x is { acc: AccountRow; v: number } => x.v !== null);
+		const healthy = withVal.filter((x) => x.v > 0);
+		const pool = (healthy.length ? healthy : withVal).slice().sort((a, b) => a.v - b.v);
+		const rep = pool[0]?.acc ?? null;
+		const repVal = pool[0]?.v ?? null;
+
+		const expandable = accounts.length > 1;
+		const expanded = expandable && expandedIds.value.includes(id);
+
+		let summary = '';
+		if (rep) {
+			summary = rep.windows.length
+				? rep.windows.map((w) => `${w.label} ${w.remaining}%`).join(' · ')
+				: lang.value.t(`账号 ${rep.name}`, `Account ${rep.name}`);
+		} else {
+			summary = inst.quota?.error
+				? inst.quota.error.message
+				: inst.hasKey
+					? lang.value.t('尚未读到账号额度', 'Quota not loaded yet')
+					: lang.value.t('未配置管理密钥', 'No management key');
+		}
+		// 有代表账号时：多账号写「账号 <name> · 各窗口」，单账号写「<name> · 各窗口」
+		if (rep && rep.windows.length) {
+			const label = expandable ? lang.value.t(`账号 ${rep.name}`, `Account ${rep.name}`) : rep.name;
+			summary = `${label} · ${summary}`;
+		}
+
+		const mainTone: SettingRow['mainTone'] =
+			repVal === null ? 'muted' : repVal >= 80 ? 'ok' : repVal >= 40 ? 'warn' : 'bad';
+
 		list.push({
-			id: `cpa:${inst.key}`,
+			id,
 			kind: 'cpa',
-			kindLabel: 'CPA',
 			name: cpaName(inst),
 			subtitle: inst.baseURL,
 			logo: logoFor('cpa'),
-			main: repPercent === null || repPercent === undefined ? '—' : `${Math.round(repPercent)}%`,
-			color: levelColor(level),
+			schemeLabel: 'CPA',
 			levelLabel: levelText(level, lang.value),
 			bad: level === 'error' || level === 'empty',
-			tags: [
-				{ text: 'CPA', type: 'info' },
-				{
-					text: levelText(level, lang.value),
-					type: level === 'ok' ? 'success' : level === 'pending' ? 'info' : level === 'low' ? 'warning' : 'danger',
-				},
-				...(inst.quota?.stale ? [{ text: lang.value.t('旧数据', 'stale'), type: 'warning' as const }] : []),
-			],
-			facts: winFacts,
+			main: repVal === null ? '—' : `${Math.round(repVal)}%`,
+			mainTone,
+			summary,
+			badge: '',
+			countTag: accounts.length > 0 ? lang.value.t(`${accounts.length} 个账号`, `${accounts.length} accounts`) : '',
+			expandable,
+			expanded,
+			accounts,
 			error: inst.quota?.error ? inst.quota.error.message : inst.hasKey ? '' : lang.value.t('未配置管理密钥', 'No management key'),
-			keyHint: inst.hasKey ? lang.value.t('已保存密钥', 'key saved') : lang.value.t('未设置密钥', 'no key'),
 			hasKey: inst.hasKey,
 			removable: true,
 			removeLabel: lang.value.t('移除', 'Remove'),
@@ -460,6 +623,11 @@ const rows = computed<SettingRow[]>(() => {
 
 	return list;
 });
+
+watch(
+	() => rows.value.map((r) => `${r.id}:${r.expanded}:${r.accounts.length}`).join('|'),
+	() => nextTick(() => drawTreeLines()),
+);
 </script>
 
 <template>
@@ -543,35 +711,57 @@ const rows = computed<SettingRow[]>(() => {
 
       <GdEmpty v-if="rows.length === 0" :description="lang.t('还没有实例。点右上角「添加」，或让宿主供应商指向中转站。', 'No instances yet. Use “Add”, or point a host provider at a relay site.')" />
 
-      <div class="gdw-grid">
-        <article v-for="row in rows" :key="row.id" class="gdw-site-card" :class="{ 'is-bad': row.bad }">
-          <header class="gdw-site-card-hd">
-            <img v-if="row.logo" class="gdw-site-logo" :src="row.logo.src" :alt="row.logo.label" :title="row.logo.label" />
-            <span v-else class="gdw-kind-badge" :class="row.kind">{{ row.kindLabel }}</span>
-            <b class="gdw-site-card-name" :title="row.subtitle">{{ row.name }}</b>
-            <i class="gdw-dot" :style="{ background: row.color }" :title="row.levelLabel" />
-            <span class="gdw-site-card-amt" :style="{ color: row.color }">{{ row.main }}</span>
-          </header>
+      <div ref="listRef" class="gdw-rows">
+        <div
+          v-for="row in rows"
+          :key="row.id"
+          class="gdw-rcard"
+          :class="{ 'is-open': row.expanded, 'is-bad': row.bad }"
+          :data-row-id="row.id"
+        >
+          <div
+            class="gdw-rhead"
+            :class="{ 'is-clickable': row.expandable }"
+            :role="row.expandable ? 'button' : undefined"
+            :aria-expanded="row.expandable ? row.expanded : undefined"
+            @click="toggleRow(row)"
+          >
+            <img v-if="row.logo" class="gdw-rlogo" :src="row.logo.src" :alt="row.logo.label" :title="row.logo.label" />
+            <b class="gdw-rname" :title="row.subtitle">{{ row.name }}</b>
+            <span v-if="row.badge" class="gdw-rtag">{{ row.badge }}</span>
+            <span v-if="row.countTag" class="gdw-rtag is-count">{{ row.countTag }}</span>
+            <span class="gdw-rsum" :title="row.summary">{{ row.summary }}</span>
 
-          <div class="gdw-site-card-tags">
-            <GdTag v-for="tag in row.tags" :key="tag.text" size="small" :type="tag.type">{{ tag.text }}</GdTag>
+            <span class="gdw-rright" @click.stop>
+              <span class="gdw-rmain" :class="`tone-${row.mainTone}`" :title="row.levelLabel">{{ row.main }}</span>
+              <GdButton size="small" @click="row.configure()">{{ row.hasKey ? lang.t('配置', 'Configure') : lang.t('设置 Key', 'Set key') }}</GdButton>
+              <GdButton v-if="row.removable" size="small" :type="row.kind === 'wallet' && row.removeLabel !== lang.t('关闭', 'Stop') ? 'danger' : undefined" :disabled="busy" @click="row.remove()">{{ row.removeLabel }}</GdButton>
+              <span v-if="row.expandable" class="gdw-rcaret" aria-hidden="true">⌄</span>
+            </span>
           </div>
 
-          <dl class="gdw-site-card-facts">
-            <div v-for="fact in row.facts" :key="fact.label">
-              <dt>{{ fact.label }}</dt>
-              <dd>{{ fact.value }}</dd>
+          <p v-if="row.error" class="gdw-rerr">{{ row.error }}</p>
+
+          <div v-if="row.expanded" class="gdw-rbody">
+            <div class="gdw-rtree">
+              <div v-for="a in row.accounts" :key="a.key" class="gdw-racct">
+                <div class="gdw-racct-hd">
+                  <b class="gdw-racct-name" :title="a.name">{{ a.name }}</b>
+                  <span v-if="a.provider" class="gdw-racct-prov">{{ a.provider }}</span>
+                </div>
+                <div v-for="w in a.windows" :key="w.key" class="gdw-rwin">
+                  <div class="gdw-rwin-hd">
+                    <span class="gdw-rwin-lbl">{{ w.label }}</span>
+                    <b class="gdw-rwin-val" :class="w.tone">{{ w.remaining === null ? '—' : `${Math.round(w.remaining)}%` }}</b>
+                    <span v-if="w.reset" class="gdw-rwin-reset">{{ w.reset }}</span>
+                  </div>
+                  <div class="gdw-rwin-bar" :class="w.tone"><i :style="{ width: `${w.pct}%` }" /></div>
+                </div>
+                <p v-if="a.windows.length === 0" class="gdw-rwin-empty">{{ lang.t('这个账号暂时没有可读额度', 'No readable quota windows') }}</p>
+              </div>
             </div>
-          </dl>
-
-          <p v-if="row.error" class="gdw-site-card-err">{{ row.error }}</p>
-
-          <footer class="gdw-site-card-ft">
-            <span class="gdw-site-card-key">{{ row.keyHint }}</span>
-            <GdButton size="small" @click="row.configure()">{{ row.hasKey ? lang.t('配置', 'Configure') : lang.t('设置 Key', 'Set key') }}</GdButton>
-            <GdButton v-if="row.removable" size="small" type="danger" :disabled="busy" @click="row.remove()">{{ row.removeLabel }}</GdButton>
-          </footer>
-        </article>
+          </div>
+        </div>
       </div>
     </section>
 

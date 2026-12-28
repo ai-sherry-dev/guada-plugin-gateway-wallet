@@ -80,6 +80,7 @@ const ballSize = computed(() => state.value?.settings?.ballSize ?? 'md');
 watch(ballSize, () => {
 	nextTick(() => {
 		clampBall();
+		clampPeek();
 		saveUiSoon();
 	});
 });
@@ -203,7 +204,51 @@ function onResize() {
 	viewportW.value = window.innerWidth;
 	viewportH.value = window.innerHeight;
 	clampBall();
+	clampPeek();
 }
+
+/**
+ * 展开卡垂直夹取：球贴近屏幕顶/底时，卡片居中展开会超屏。
+ * 只调整卡片的 margin-top（不改它的 transform，避开入场动画），把卡片夹回屏幕内。
+ */
+let peekClampTimer = 0;
+function applyPeekShift(shiftPx: number) {
+	const wrap = railEl.value;
+	if (!wrap) return;
+	for (const row of wrap.querySelectorAll<HTMLElement>('.gdw-rail-row')) {
+		const peek = row.querySelector<HTMLElement>('.gdw-peek');
+		if (!peek) continue;
+		if (shiftPx === 0) peek.style.removeProperty('margin-top');
+		else peek.style.marginTop = `${Math.round(shiftPx)}px`;
+	}
+}
+
+function clampPeek() {
+	window.clearTimeout(peekClampTimer);
+	peekClampTimer = window.setTimeout(() => {
+		const wrap = railEl.value;
+		if (!wrap) return;
+		// 不读 transform 下的 getBoundingClientRect（入场动画未完成时读数不准）：
+		// 用行几何中心 + offsetHeight 算自然居中位置，幂等写入一次 margin-top。
+		applyPeekShift(0);
+		const peek = wrap.querySelector<HTMLElement>('.gdw-peek');
+		if (!peek) return;
+		const row = peek.closest<HTMLElement>('.gdw-rail-row');
+		if (!row) return;
+		const rowR = row.getBoundingClientRect();
+		const h = peek.offsetHeight;
+		const naturalTop = rowR.top + rowR.height / 2 - h / 2;
+		const minTop = 8;
+		const maxTop = window.innerHeight - h - 8;
+		const desiredTop = Math.max(minTop, Math.min(naturalTop, maxTop));
+		const shift = desiredTop - naturalTop;
+		applyPeekShift(Math.abs(shift) < 1 ? 0 : shift);
+	}, 0);
+}
+
+watch(() => [ui.open, balls.value.length, ballSize.value], () => {
+	nextTick(() => clampPeek());
+});
 
 let poll: number | undefined;
 let tick: number | undefined;
@@ -245,6 +290,7 @@ function onKeydown(event: KeyboardEvent) {
 onUnmounted(() => {
 	window.clearInterval(poll);
 	window.clearInterval(tick);
+	window.clearTimeout(peekClampTimer);
 	window.removeEventListener('resize', onResize);
 	window.removeEventListener('keydown', onKeydown);
 	window.removeEventListener('gdw:settings-updated', onSettingsUpdated);

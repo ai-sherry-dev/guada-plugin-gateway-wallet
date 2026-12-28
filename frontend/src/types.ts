@@ -148,6 +148,15 @@ export interface BallDetail {
   /** CPA：代表账户、账号数、窗口列表 */
   account?: string;
   accounts?: number;
+  /** 每个账户一行：该账户最紧的那个窗口 */
+  accountsList?: {
+    name: string;
+    label: string;
+    labelEn?: string;
+    remaining: number;
+    resetAt: number | null;
+    exhausted: boolean;
+  }[];
   windows?: BallWindow[];
   fetchedAt?: number;
 }
