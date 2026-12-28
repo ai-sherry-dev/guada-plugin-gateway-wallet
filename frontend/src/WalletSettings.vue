@@ -115,11 +115,14 @@ function closeSite(inst: PluginState['instances'][number]) {
 const dialogOpen = ref(false);
 const dialogMode = ref<'key' | 'add'>('add');
 const dialogSite = ref<PluginState['instances'][number] | null>(null);
+/** 配置 CPA 密钥时的目标地址（null = 这次是中转站） */
+const dialogCpaUrl = ref<string | null>(null);
 const dialogError = ref('');
 
 function openKeyDialog(inst: PluginState['instances'][number]) {
   dialogMode.value = 'key';
   dialogSite.value = inst;
+  dialogCpaUrl.value = null;
   dialogError.value = '';
   dialogOpen.value = true;
 }
@@ -127,25 +130,34 @@ function openKeyDialog(inst: PluginState['instances'][number]) {
 function openAddDialog() {
   dialogMode.value = 'add';
   dialogSite.value = null;
+  dialogCpaUrl.value = null;
   dialogError.value = '';
   dialogOpen.value = true;
 }
 
 /** 弹窗提交：新增站点 / 更新 Key。成功才关闭，失败把错误留在弹窗里。 */
-async function onDialogSubmit(value: { origin: string; apiKey: string; name: string }) {
-  dialogError.value = '';
-  const ok = await run(async () => {
-    const next = await api.saveManual(
-      dialogMode.value === 'add' ? { origin: value.origin, apiKey: value.apiKey, name: value.name } : { origin: value.origin, apiKey: value.apiKey, name: value.name },
-    );
-    applyState(next);
-  });
-  if (ok) {
-    dialogOpen.value = false;
-    flash(dialogMode.value === 'add' ? lang.value.t('站点已添加', 'Site added') : lang.value.t('Key 已保存', 'Key saved'));
-  } else {
-    dialogError.value = error.value;
-  }
+async function onDialogSubmit(value: { kind: 'relay' | 'cpa'; origin: string; apiKey: string; name: string }) {
+	dialogError.value = '';
+	const editingCpa = dialogMode.value === 'key' && dialogCpaUrl.value !== null;
+	const ok = await run(async () => {
+		if (value.kind === 'cpa') {
+			// CPA：地址 + 管理密钥；key 模式下地址不可改
+			applyState(
+				await api.saveCpaInstance({
+					baseURL: editingCpa ? (dialogCpaUrl.value ?? value.origin) : value.origin,
+					managementKey: value.apiKey,
+				}),
+			);
+			return;
+		}
+		applyState(await api.saveManual({ origin: value.origin, apiKey: value.apiKey, name: value.name }));
+	});
+	if (ok) {
+		dialogOpen.value = false;
+		flash(dialogMode.value === 'add' ? lang.value.t('已添加', 'Added') : lang.value.t('已保存', 'Saved'));
+	} else {
+		dialogError.value = error.value;
+	}
 }
 
 // ── 宿主供应商（自动发现） ──
@@ -183,52 +195,6 @@ const candidates = computed(() => state.value?.candidates ?? []);
 /* ── CPA（CliProxyAPI）实例：可以有多个，各配各的管理密钥 ── */
 const cpaInstances = computed(() => state.value?.cpa?.instances ?? []);
 /** 弹窗状态：editing === null 表示「添加」，否则是在配置该实例 */
-const cpaDialogOpen = ref(false);
-const cpaEditing = ref<{ baseURL: string } | null>(null);
-const cpaUrl = ref('');
-const cpaKey = ref('');
-const cpaDialogError = ref('');
-
-const cpaDialogTitle = computed(() =>
-	cpaEditing.value === null ? lang.value.t('添加 CPA 实例', 'Add a CPA instance') : lang.value.t('配置 CPA 密钥', 'Configure CPA key'),
-);
-
-function openCpaAdd() {
-	cpaEditing.value = null;
-	cpaUrl.value = '';
-	cpaKey.value = '';
-	cpaDialogError.value = '';
-	cpaDialogOpen.value = true;
-}
-
-function openCpaKey(inst: { baseURL: string }) {
-	cpaEditing.value = inst;
-	cpaUrl.value = inst.baseURL;
-	cpaKey.value = '';
-	cpaDialogError.value = '';
-	cpaDialogOpen.value = true;
-}
-
-const cpaCanSubmit = computed(() => !busy.value && cpaUrl.value.trim() !== '' && (cpaEditing.value !== null || cpaKey.value.trim() !== ''));
-
-async function submitCpa() {
-	if (!cpaCanSubmit.value) return;
-	cpaDialogError.value = '';
-	const ok = await run(async () =>
-		applyState(await api.saveCpaInstance({ baseURL: cpaUrl.value.trim(), managementKey: cpaKey.value.trim() })),
-	);
-	if (ok) {
-		cpaDialogOpen.value = false;
-		flash(cpaEditing.value === null ? lang.value.t('CPA 实例已添加', 'CPA instance added') : lang.value.t('密钥已保存', 'Key saved'));
-	} else {
-		cpaDialogError.value = error.value;
-	}
-}
-
-async function removeCpa(inst: { baseURL: string }) {
-	await run(async () => applyState(await api.saveCpaInstance({ baseURL: inst.baseURL, remove: true })), lang.value.t('已移除', 'Removed'));
-}
-
 /** CPA 实例显示名：优先供应商名，否则去掉协议的地址 */
 function cpaName(inst: { baseURL: string; provider?: { name: string } | null }): string {
 	if (inst.provider?.name) return inst.provider.name;
@@ -288,6 +254,120 @@ onUnmounted(() => {
   window.clearInterval(pollTimer);
   window.clearInterval(tickTimer);
   window.clearTimeout(noticeTimer);
+});
+
+/**
+ * 统一的实例行：中转站和 CPA 两套数据源映射成同一套卡片字段。
+ *
+ * 卡片结构完全一致（主值 / 标签 / 三格数据 / 底部操作），内容按类型填：
+ * 中转站是「今日实扣 · 累计已用 · 可撑天数」，CPA 是「账号 · 今日请求 · 刷新」。
+ */
+interface SettingRow {
+	id: string;
+	kind: 'wallet' | 'cpa';
+	kindLabel: string;
+	name: string;
+	subtitle: string;
+	logo: { src: string; label: string } | null;
+	main: string;
+	color: string;
+	levelLabel: string;
+	bad: boolean;
+	tags: { text: string; type: 'info' | 'success' | 'warning' | 'danger' }[];
+	facts: { label: string; value: string }[];
+	error: string;
+	keyHint: string;
+	hasKey: boolean;
+	removable: boolean;
+	removeLabel: string;
+	configure: () => void;
+	remove: () => void;
+}
+
+const rows = computed<SettingRow[]>(() => {
+	const list: SettingRow[] = [];
+
+	for (const inst of state.value?.instances ?? []) {
+		list.push({
+			id: `wallet:${inst.key}`,
+			kind: 'wallet',
+			kindLabel: lang.value.t('中转', 'relay'),
+			name: inst.name,
+			subtitle: inst.origin,
+			logo: logoFor(inst.scheme),
+			main: inst.wallet ? fmtMoney(inst.wallet.remaining, lang.value) : '—',
+			color: levelColor(inst.level),
+			levelLabel: levelText(inst.level, lang.value),
+			bad: inst.level === 'error' || inst.level === 'empty',
+			tags: [
+				{ text: schemeLabel(inst.scheme, lang.value), type: 'info' },
+				{
+					text: levelText(inst.level, lang.value),
+					type: inst.level === 'ok' ? 'success' : inst.level === 'pending' ? 'info' : inst.level === 'low' || inst.level === 'stale' ? 'warning' : 'danger',
+				},
+				{ text: inst.source === 'manual' ? lang.value.t('手动', 'manual') : lang.value.t('自动发现', 'discovered'), type: 'info' },
+			],
+			facts: [
+				{ label: lang.value.t('今日实扣', 'today'), value: inst.wallet?.todayAvailable ? fmtMoney(inst.wallet.today, lang.value) : '—' },
+				{ label: lang.value.t('累计已用', 'used'), value: fmtMoney(inst.wallet?.used ?? null, lang.value) },
+				{ label: lang.value.t('可撑', 'left'), value: inst.daysLeft === null ? '—' : daysText(inst.daysLeft, lang.value) },
+			],
+			error: inst.error
+				? inst.error.code === 'unknown-software'
+					? lang.value.t('认不出账本程序（不会硬猜数字）', 'Unknown ledger software (will not guess)')
+					: inst.error.message
+				: '',
+			keyHint: inst.keyHint ?? lang.value.t('未设置 Key', 'no key'),
+			hasKey: inst.hasKey,
+			removable: true,
+			removeLabel:
+				inst.source === 'provider'
+					? lang.value.t('关闭', 'Stop')
+					: confirmKey.value === inst.key
+						? lang.value.t('确认移除？', 'Confirm?')
+						: lang.value.t('移除', 'Remove'),
+			configure: () => openKeyDialog(inst),
+			remove: () => (inst.source === 'provider' ? closeSite(inst) : removeSite(inst)),
+		});
+	}
+
+	for (const inst of cpaInstances.value) {
+		const level = cpaLevel(inst.level.level);
+		list.push({
+			id: `cpa:${inst.key}`,
+			kind: 'cpa',
+			kindLabel: 'CPA',
+			name: cpaName(inst),
+			subtitle: inst.baseURL,
+			logo: null,
+			main: inst.level.remaining === null ? '—' : `${Math.round(inst.level.remaining)}%`,
+			color: levelColor(level),
+			levelLabel: levelText(level, lang.value),
+			bad: level === 'error' || level === 'empty',
+			tags: [
+				{ text: 'CPA', type: 'info' },
+				{
+					text: levelText(level, lang.value),
+					type: level === 'ok' ? 'success' : level === 'pending' ? 'info' : level === 'low' ? 'warning' : 'danger',
+				},
+				...(inst.quota?.stale ? [{ text: lang.value.t('旧数据', 'stale'), type: 'warning' as const }] : []),
+			],
+			facts: [
+				{ label: lang.value.t('账号', 'accounts'), value: String(inst.quota?.accounts?.length ?? 0) },
+				{ label: lang.value.t('今日请求', 'today'), value: inst.usage?.count24h ? String(inst.usage.count24h) : '—' },
+				{ label: lang.value.t('刷新', 'age'), value: fmtAgo(inst.quota?.fetchedAt ?? 0, lang.value, now.value) },
+			],
+			error: inst.quota?.error ? inst.quota.error.message : inst.hasKey ? '' : lang.value.t('未配置管理密钥', 'No management key'),
+			keyHint: inst.hasKey ? lang.value.t('已保存密钥', 'key saved') : lang.value.t('未设置密钥', 'no key'),
+			hasKey: inst.hasKey,
+			removable: true,
+			removeLabel: lang.value.t('移除', 'Remove'),
+			configure: () => openCpaKey(inst),
+			remove: () => removeCpa(inst),
+		});
+	}
+
+	return list;
 });
 </script>
 
@@ -355,93 +435,45 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- 站点：一个供应商一张卡 -->
+    <!-- 实例：中转站 + CPA 一套卡片模板 -->
     <section class="gdw-section">
       <div class="gdw-section-hd">
-        <h3>{{ lang.t('站点', 'Sites') }}</h3>
-        <GdButton size="small" type="primary" @click="openAddDialog">{{ lang.t('添加站点', 'Add site') }}</GdButton>
+        <h3>{{ lang.t('实例', 'Instances') }}</h3>
+        <GdButton size="small" type="primary" @click="openAddDialog">{{ lang.t('添加', 'Add') }}</GdButton>
         <GdTooltip placement="top" :content="keyStorageTip">
           <button type="button" class="gdw-info" :aria-label="lang.t('Key 存在哪里', 'Where keys are stored')">?</button>
         </GdTooltip>
       </div>
 
-      <GdEmpty v-if="(state?.instances.length ?? 0) === 0" :description="lang.t('还没有站点。点右上角「添加站点」，或让宿主供应商指向中转站。', 'No sites yet. Use “Add site”, or point a host provider at a relay site.')" />
+      <GdEmpty v-if="rows.length === 0" :description="lang.t('还没有实例。点右上角「添加」，或让宿主供应商指向中转站。', 'No instances yet. Use “Add”, or point a host provider at a relay site.')" />
 
       <div class="gdw-grid">
-        <article v-for="inst in state?.instances ?? []" :key="inst.key" class="gdw-site-card" :class="{ 'is-bad': inst.level === 'error' || inst.level === 'empty' }">
+        <article v-for="row in rows" :key="row.id" class="gdw-site-card" :class="{ 'is-bad': row.bad }">
           <header class="gdw-site-card-hd">
-            <img v-if="logoFor(inst.scheme)" class="gdw-site-logo" :src="logoFor(inst.scheme)!.src" :alt="logoFor(inst.scheme)!.label" :title="logoFor(inst.scheme)!.label" />
-            <b class="gdw-site-card-name" :title="inst.origin">{{ inst.name }}</b>
-            <i class="gdw-dot" :style="{ background: levelColor(inst.level) }" :title="levelText(inst.level, lang)" />
-            <span v-if="inst.wallet" class="gdw-site-card-amt" :style="{ color: levelColor(inst.level) }">{{ fmtMoney(inst.wallet.remaining, lang) }}</span>
-            <span v-else class="gdw-site-card-amt muted">—</span>
+            <img v-if="row.logo" class="gdw-site-logo" :src="row.logo.src" :alt="row.logo.label" :title="row.logo.label" />
+            <span v-else class="gdw-kind-badge" :class="row.kind">{{ row.kindLabel }}</span>
+            <b class="gdw-site-card-name" :title="row.subtitle">{{ row.name }}</b>
+            <i class="gdw-dot" :style="{ background: row.color }" :title="row.levelLabel" />
+            <span class="gdw-site-card-amt" :style="{ color: row.color }">{{ row.main }}</span>
           </header>
 
           <div class="gdw-site-card-tags">
-            <GdTag size="small" type="info">{{ schemeLabel(inst.scheme, lang) }}</GdTag>
-            <GdTag size="small" :type="inst.level === 'ok' ? 'success' : inst.level === 'pending' ? 'info' : inst.level === 'low' || inst.level === 'stale' ? 'warning' : 'danger'">{{ levelText(inst.level, lang) }}</GdTag>
-            <GdTag size="small" type="info">{{ inst.source === 'manual' ? lang.t('手动添加', 'manual') : lang.t('自动发现', 'discovered') }}</GdTag>
+            <GdTag v-for="tag in row.tags" :key="tag.text" size="small" :type="tag.type">{{ tag.text }}</GdTag>
           </div>
 
           <dl class="gdw-site-card-facts">
-            <div>
-              <dt>{{ lang.t('今日实扣', 'today') }}</dt>
-              <dd>{{ inst.wallet?.todayAvailable ? fmtMoney(inst.wallet.today, lang) : '—' }}</dd>
-            </div>
-            <div>
-              <dt>{{ lang.t('累计已用', 'used') }}</dt>
-              <dd>{{ fmtMoney(inst.wallet?.used ?? null, lang) }}</dd>
-            </div>
-            <div>
-              <dt>{{ lang.t('可撑', 'left') }}</dt>
-              <dd>{{ inst.daysLeft === null ? '—' : daysText(inst.daysLeft, lang) }}</dd>
+            <div v-for="fact in row.facts" :key="fact.label">
+              <dt>{{ fact.label }}</dt>
+              <dd>{{ fact.value }}</dd>
             </div>
           </dl>
 
-          <p v-if="inst.error" class="gdw-site-card-err">
-            {{ inst.error.code === 'unknown-software' ? lang.t('认不出账本程序（不会硬猜数字）', 'Unknown ledger software (will not guess)') : inst.error.message }}
-          </p>
+          <p v-if="row.error" class="gdw-site-card-err">{{ row.error }}</p>
 
           <footer class="gdw-site-card-ft">
-            <span class="gdw-site-card-key">{{ inst.keyHint ?? lang.t('未设置 Key', 'no key') }}</span>
-            <GdButton size="small" @click="openKeyDialog(inst)">{{ inst.hasKey ? lang.t('配置', 'Configure') : lang.t('设置 Key', 'Set key') }}</GdButton>
-            <GdButton v-if="inst.source === 'provider'" size="small" :disabled="busy" @click="closeSite(inst)">{{ lang.t('关闭', 'Stop') }}</GdButton>
-            <GdButton v-else size="small" type="danger" :disabled="busy" @click="removeSite(inst)">{{ confirmKey === inst.key ? lang.t('确认移除？', 'Confirm?') : lang.t('移除', 'Remove') }}</GdButton>
-          </footer>
-        </article>
-      </div>
-    </section>
-
-    <!-- CPA 实例（CliProxyAPI）：独立数据源，与中转站余额并列 -->
-    <section class="gdw-section">
-      <div class="gdw-section-hd">
-        <h3>{{ lang.t('CPA 额度', 'CPA quota') }}</h3>
-        <GdButton size="small" type="primary" @click="openCpaAdd">{{ lang.t('添加 CPA', 'Add CPA') }}</GdButton>
-      </div>
-
-      <p v-if="cpaInstances.length === 0" class="gdw-empty-line">
-        {{ lang.t('还没有 CPA 实例。添加 CliProxyAPI 的地址与管理密钥后，每个实例会在悬浮窗里单独占一个球。', 'No CPA instances yet. Add a CliProxyAPI base URL and management key; each instance gets its own floating ball.') }}
-      </p>
-
-      <div class="gdw-grid">
-        <article v-for="inst in cpaInstances" :key="inst.key" class="gdw-site-card">
-          <header class="gdw-site-card-hd">
-            <span class="gdw-cpa-badge">CPA</span>
-            <b class="gdw-site-card-name" :title="inst.baseURL">{{ cpaName(inst) }}</b>
-            <span class="gdw-site-card-amt" :style="{ color: levelColor(cpaLevel(inst.level.level)) }">
-              {{ inst.level.remaining === null ? '—' : `${Math.round(inst.level.remaining)}%` }}
-            </span>
-          </header>
-          <div class="gdw-site-card-tags">
-            <GdTag size="small" type="info">{{ lang.t(`${inst.quota?.accounts?.length ?? 0} 个账号`, `${inst.quota?.accounts?.length ?? 0} accounts`) }}</GdTag>
-            <GdTag v-if="!inst.hasKey" size="small" type="warning">{{ lang.t('缺管理密钥', 'no key') }}</GdTag>
-            <GdTag v-if="inst.quota?.stale" size="small" type="warning">{{ lang.t('旧数据', 'stale') }}</GdTag>
-          </div>
-          <p class="gdw-site-card-err" v-if="inst.quota?.error">{{ inst.quota.error.message }}</p>
-          <footer class="gdw-site-card-ft">
-            <span class="gdw-site-card-key">{{ inst.hasKey ? lang.t('已保存密钥', 'key saved') : lang.t('未设置密钥', 'no key') }}</span>
-            <GdButton size="small" @click="openCpaKey(inst)">{{ lang.t('配置', 'Configure') }}</GdButton>
-            <GdButton size="small" type="danger" :disabled="busy" @click="removeCpa(inst)">{{ lang.t('移除', 'Remove') }}</GdButton>
+            <span class="gdw-site-card-key">{{ row.keyHint }}</span>
+            <GdButton size="small" @click="row.configure()">{{ row.hasKey ? lang.t('配置', 'Configure') : lang.t('设置 Key', 'Set key') }}</GdButton>
+            <GdButton v-if="row.removable" size="small" type="danger" :disabled="busy" @click="row.remove()">{{ row.removeLabel }}</GdButton>
           </footer>
         </article>
       </div>
@@ -494,30 +526,12 @@ onUnmounted(() => {
     </section>
   </div>
 
-    <!-- CPA 弹窗（添加 / 配置密钥） -->
-    <GdDialog v-model="cpaDialogOpen" :title="cpaDialogTitle" size="sm" append-to-body>
-      <div class="gdw-dialog">
-        <GdFormField :label="lang.t('CPA 地址', 'CPA base URL')" required>
-          <GdInput v-model="cpaUrl" placeholder="http://127.0.0.1:8317" :disabled="cpaEditing !== null" @keydown.enter="submitCpa" />
-        </GdFormField>
-        <GdFormField :label="lang.t('管理密钥', 'Management key')" :error="cpaDialogError">
-          <GdInput v-model="cpaKey" type="password" :placeholder="cpaEditing ? lang.t('留空则保留已保存的密钥', 'leave blank to keep') : 'management key'" @keydown.enter="submitCpa" />
-        </GdFormField>
-        <p class="gdw-dialog-note">
-          {{ lang.t('管理密钥存在本机插件数据目录，只在后端作为请求头使用；每个 CPA 实例在悬浮窗里单独占一个球。', 'The key stays in the local plugin data directory and is only used as a request header. Each CPA instance gets its own floating ball.') }}
-        </p>
-      </div>
-      <template #footer>
-        <GdButton :disabled="busy" @click="cpaDialogOpen = false">{{ lang.t('取消', 'Cancel') }}</GdButton>
-        <GdButton type="primary" :loading="busy" :disabled="!cpaCanSubmit" @click="submitCpa">{{ lang.t('保存', 'Save') }}</GdButton>
-      </template>
-    </GdDialog>
-
     <!-- 站点弹窗（Key / 新增） -->
     <SiteDialog
       v-model="dialogOpen"
       :mode="dialogMode"
       :site="dialogSite"
+      :cpa-base-url="dialogCpaUrl"
       :lang="lang"
       :busy="busy"
       :error="dialogError"
