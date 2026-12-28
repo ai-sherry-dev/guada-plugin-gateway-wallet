@@ -28,7 +28,7 @@ class GatewayWalletPlugin {
 		this.manifest = {
 			id: PLUGIN_ID,
 			name: '余额聚合监控',
-			version: '0.10.20',
+			version: '0.10.21',
 			description: '余额聚合监控：中转站余额（New API / Sub2API / DeepSeek 官方）+ CPA 额度，每个实例一个小球，分离式竖排、整体拖拽',
 			category: 'user',
 			apiVersion: 4,

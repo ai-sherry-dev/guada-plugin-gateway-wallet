@@ -48,8 +48,10 @@
 .gdw-page *, .gdw-page *::before, .gdw-page *::after { box-sizing: border-box; }
 .gdw-root button, .gdw-root input, .gdw-page button, .gdw-page input { font-family: inherit; }
 /* ── 悬浮球：分离式竖排（一个实例一个球，整体拖拽） ── */
+/* 宽度必须跟随胶囊实际宽度（¥8.1 / 79% 等数值宽度不同），写死会把球挤出容器，
+   进而让展开卡的 left:calc(100% + 8px) 以错误基准计算而压住球。 */
 .gdw-rail-wrap {
-  pointer-events: auto; position: absolute; width: 56px;
+  pointer-events: auto; position: absolute; width: max-content; min-width: 56px;
   z-index: 2147483000; -webkit-app-region: no-drag;
   cursor: grab; touch-action: none; user-select: none;
 }
