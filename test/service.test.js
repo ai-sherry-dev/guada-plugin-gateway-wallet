@@ -370,3 +370,49 @@ test('插件入口：onLoad 只注册（无 I/O），onStart 才读盘；RPC 与
 	await plugin.onStop();
 	await assert.rejects(rpc.get_state(), (error) => error.code === 'not_started');
 });
+
+test('CPA 代表账号：排除有窗口耗尽(0%)的账号，除非其余也都耗尽', () => {
+	const { pickRepresentativeAccount } = require('../lib/service');
+	const accounts = (rows) => rows.map(([name, ...wins]) => ({
+		name,
+		windows: wins.map(([type, pct]) => ({ windowType: type, label: type, remainingPercent: pct, resetAt: Date.now() + 3600_000 })),
+	}));
+
+	// A：某号 5 小时见底(0%)、周 69%；另一号 周 86% → 应选 86 的那个
+	const a = pickRepresentativeAccount(accounts([
+		['zhenxu', ['5h', 0], ['7d', 69]],
+		['aihai', ['7d', 86]],
+	]));
+	assert.equal(a.account.name, 'aihai', '5 小时见底的账号不能当代表');
+	assert.equal(a.remaining, 86);
+
+	// B：两个都健康 → 选更紧的
+	const b = pickRepresentativeAccount(accounts([
+		['x', ['5h', 50], ['7d', 90]],
+		['y', ['5h', 30], ['7d', 88]],
+	]));
+	assert.equal(b.account.name, 'y');
+	assert.equal(b.remaining, 30);
+
+	// C：全都见底 → 才显示它们（挑剩得最少的）
+	const c = pickRepresentativeAccount(accounts([
+		['p', ['5h', 0], ['7d', 40]],
+		['q', ['5h', 0], ['7d', 20]],
+	]));
+	assert.equal(c.account.name, 'q');
+	assert.equal(c.remaining, 20);
+
+	// D：全 0
+	const d = pickRepresentativeAccount(accounts([
+		['m', ['5h', 0]],
+		['n', ['5h', 0]],
+	]));
+	assert.equal(d.remaining, 0);
+
+	// E：有报错的账号不参与
+	const e = pickRepresentativeAccount([
+		{ name: 'bad', error: { code: 'x' }, windows: [{ remainingPercent: 5 }] },
+		{ name: 'ok', windows: [{ windowType: '7d', label: '7d', remainingPercent: 70, resetAt: 0 }] },
+	]);
+	assert.equal(e.account.name, 'ok');
+});

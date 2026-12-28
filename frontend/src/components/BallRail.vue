@@ -145,7 +145,7 @@ const items = computed(() =>
         <p v-if="item.ball.error" class="gdw-peek-err">{{ item.ball.error }}</p>
 
         <footer class="gdw-peek-ft">
-          <span class="gdw-peek-who">{{ item.kindLabel || item.ball.name }}<template v-if="item.account"> · {{ item.account }}</template></span>
+          <span class="gdw-peek-who" :title="item.ball.subtitle">{{ item.account || item.kindLabel || item.ball.name }}</span>
           <span v-if="item.ball.kind === 'cpa' && item.accounts > 0" class="gdw-peek-chip">{{ lang.t(`${item.accounts} 个账号`, `${item.accounts} accounts`) }}</span>
           <span class="gdw-peek-ago">{{ item.ago }}</span>
           <button type="button" class="gdw-gear" :title="lang.t('插件设置', 'Settings')" :aria-label="lang.t('插件设置', 'Settings')" @click.stop="emit('settings')">

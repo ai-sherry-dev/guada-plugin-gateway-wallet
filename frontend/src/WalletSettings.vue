@@ -362,6 +362,17 @@ const rows = computed<SettingRow[]>(() => {
 
 	for (const inst of cpaInstances.value) {
 		const level = cpaLevel(inst.level.level);
+		// 与悬浮球保持一致：用「代表账号」的值与窗口，而不是实例级聚合值
+		const ball = (state.value?.balls ?? []).find((b) => b.id === `cpa:${inst.key}`);
+		const repPercent = ball?.value && ball.value.type === 'percent' ? ball.value.percent : inst.level.remaining;
+		const wins = ball?.detail?.windows ?? [];
+		const winFacts = wins.length > 0
+			? wins.slice(0, 3).map((w) => ({ label: w.label, value: w.remaining === null ? '—' : `${Math.round(w.remaining)}%` }))
+			: [
+					{ label: lang.value.t('账号', 'accounts'), value: String(inst.quota?.accounts?.length ?? 0) },
+					{ label: lang.value.t('今日请求', 'today'), value: inst.usage?.count24h ? String(inst.usage.count24h) : '—' },
+					{ label: lang.value.t('刷新', 'age'), value: fmtAgo(inst.quota?.fetchedAt ?? 0, lang.value, now.value) },
+				];
 		list.push({
 			id: `cpa:${inst.key}`,
 			kind: 'cpa',
@@ -369,7 +380,7 @@ const rows = computed<SettingRow[]>(() => {
 			name: cpaName(inst),
 			subtitle: inst.baseURL,
 			logo: logoFor('cpa'),
-			main: inst.level.remaining === null ? '—' : `${Math.round(inst.level.remaining)}%`,
+			main: repPercent === null || repPercent === undefined ? '—' : `${Math.round(repPercent)}%`,
 			color: levelColor(level),
 			levelLabel: levelText(level, lang.value),
 			bad: level === 'error' || level === 'empty',
@@ -381,11 +392,7 @@ const rows = computed<SettingRow[]>(() => {
 				},
 				...(inst.quota?.stale ? [{ text: lang.value.t('旧数据', 'stale'), type: 'warning' as const }] : []),
 			],
-			facts: [
-				{ label: lang.value.t('账号', 'accounts'), value: String(inst.quota?.accounts?.length ?? 0) },
-				{ label: lang.value.t('今日请求', 'today'), value: inst.usage?.count24h ? String(inst.usage.count24h) : '—' },
-				{ label: lang.value.t('刷新', 'age'), value: fmtAgo(inst.quota?.fetchedAt ?? 0, lang.value, now.value) },
-			],
+			facts: winFacts,
 			error: inst.quota?.error ? inst.quota.error.message : inst.hasKey ? '' : lang.value.t('未配置管理密钥', 'No management key'),
 			keyHint: inst.hasKey ? lang.value.t('已保存密钥', 'key saved') : lang.value.t('未设置密钥', 'no key'),
 			hasKey: inst.hasKey,
