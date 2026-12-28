@@ -43,7 +43,10 @@ function loadUi(): UiState {
 	const fallback: UiState = { bx: window.innerWidth - BALL - 16, by: window.innerHeight - 240, side: 'right', open: null };
 	try {
 		const raw = window.localStorage.getItem(UI_KEY);
-		return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+		// 只恢复位置与贴边方向；展开状态不恢复——否则刷新后卡片自带展开，
+		// 用户第一次点球其实是在收起，看着像"点不开"。
+		const saved = raw ? JSON.parse(raw) : null;
+		return saved ? { ...fallback, bx: saved.bx ?? fallback.bx, by: saved.by ?? fallback.by, side: saved.side ?? fallback.side, open: null } : fallback;
 	} catch {
 		return fallback;
 	}
@@ -54,7 +57,7 @@ function saveUiSoon() {
 	window.clearTimeout(saveTimer);
 	saveTimer = window.setTimeout(() => {
 		try {
-			window.localStorage.setItem(UI_KEY, JSON.stringify(ui));
+			window.localStorage.setItem(UI_KEY, JSON.stringify({ bx: ui.bx, by: ui.by, side: ui.side }));
 		} catch {
 			/* 存不下就算了 */
 		}
@@ -86,6 +89,19 @@ async function loadState() {
 	} catch (error) {
 		loadError.value = errorMessage(error, lang.value);
 	}
+}
+
+/** 拖拽结束后紧接着的 click 不能当点击处理 */
+let suppressClick = false;
+
+/** 展开方向跟随当前位置（不再吸附，只决定卡片往哪边长） */
+function syncSide() {
+	ui.side = ui.bx + BALL / 2 < viewportW.value / 2 ? 'left' : 'right';
+}
+
+function onBallClick(id: string) {
+	if (suppressClick) return;
+	toggleBall(id);
 }
 
 function toggleBall(id: string) {
@@ -138,6 +154,7 @@ function onMove(event: PointerEvent) {
 	ui.bx = drag.bx + (event.clientX - drag.sx);
 	ui.by = drag.by + (event.clientY - drag.sy);
 	clampBall();
+	syncSide();
 }
 
 function onUp() {
@@ -145,23 +162,21 @@ function onUp() {
 	window.removeEventListener('pointerup', onUp);
 	window.removeEventListener('pointercancel', onUp);
 	const wasMoved = moved;
-	const ballEl = drag?.ball ?? null;
 	drag = null;
 	railEl.value?.classList.remove('is-dragging');
 	nextTick(() => {
 		if (railEl.value) railEl.value.style.transition = '';
 	});
-	if (wasMoved) {
-		// 松手吸附到就近一侧
-		ui.side = ui.bx + BALL / 2 < viewportW.value / 2 ? 'left' : 'right';
-		ui.bx = ui.side === 'left' ? 12 : viewportW.value - BALL - 12;
-		clampBall();
-		saveUiSoon();
-		return;
-	}
-	// 没移动 = 点击
-	const id = ballEl?.getAttribute('data-ball-id');
-	if (id) toggleBall(id);
+	if (!wasMoved) return; // 没拖动：点击由 click 事件处理，这里什么都不做
+
+	// 拖动结束：保持当前位置（不做边缘吸附），只记下贴哪边决定展开方向
+	suppressClick = true;
+	window.setTimeout(() => {
+		suppressClick = false;
+	}, 320);
+	syncSide();
+	clampBall();
+	saveUiSoon();
 }
 
 const railEl = ref<HTMLElement | null>(null);
@@ -226,7 +241,7 @@ onUnmounted(() => {
         :side="ui.side"
         :expanded="ui.open"
         :now="now"
-        @pick="toggleBall"
+        @pick="onBallClick"
         @settings="openSettings"
       />
       <p v-if="loadError" class="gdw-boot-err">{{ loadError }}</p>
