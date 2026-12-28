@@ -360,7 +360,7 @@ test('插件入口：onLoad 只注册（无 I/O），onStart 才读盘；RPC 与
 			['shell.titlebar', 'WalletOverlay'],
 		],
 	);
-	assert.equal(slots.find((slot) => slot.name === 'settings').meta.label, '供应商总览');
+	assert.equal(slots.find((slot) => slot.name === 'settings').meta.label, '余额聚合监控');
 
 	await plugin.onStart();
 	assert.equal(dataDirAsked, 1);

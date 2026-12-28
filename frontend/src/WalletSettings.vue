@@ -634,7 +634,7 @@ watch(
   <div class="gdw-page" :class="{ 'is-dark': isDark }">
     <header class="gdw-page-hd">
       <div class="gdw-page-title">
-        <h2>{{ lang.t('供应商总览', 'Providers') }}</h2>
+        <h2>{{ lang.t('余额聚合监控', 'Balance Monitor') }}</h2>
         <p>{{ lang.t('余额与今日实扣直接读各面板的账本。支持 New API（含 One API 家族分支）、Sub2API、DeepSeek 官方，以及 CPA 额度。', 'Balance and daily spend are read from each panel’s own ledger. Supports New API (and the One API family), Sub2API, DeepSeek official, and CPA quota.') }}</p>
       </div>
       <div class="gdw-page-kpis">

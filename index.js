@@ -27,9 +27,9 @@ class GatewayWalletPlugin {
 	constructor() {
 		this.manifest = {
 			id: PLUGIN_ID,
-			name: '供应商总览',
-			version: '0.10.19',
-			description: '供应商总览悬浮窗：中转站余额（New API / Sub2API / DeepSeek 官方）+ CPA 额度，每个实例一个小球，分离式竖排、整体拖拽',
+			name: '余额聚合监控',
+			version: '0.10.20',
+			description: '余额聚合监控：中转站余额（New API / Sub2API / DeepSeek 官方）+ CPA 额度，每个实例一个小球，分离式竖排、整体拖拽',
 			category: 'user',
 			apiVersion: 4,
 		};
@@ -70,7 +70,7 @@ class GatewayWalletPlugin {
 			mode: 'single',
 			order: 155,
 			loadMode: 'immediate',
-			meta: { label: '供应商总览' },
+			meta: { label: '余额聚合监控' },
 		});
 
 		api.registerSlot({
@@ -78,7 +78,7 @@ class GatewayWalletPlugin {
 			component: 'WalletSettings',
 			mode: 'list',
 			order: 92,
-			meta: { label: '供应商总览', group: 'plugin' },
+			meta: { label: '余额聚合监控', group: 'plugin' },
 		});
 
 		api.registerSlot({
@@ -87,7 +87,7 @@ class GatewayWalletPlugin {
 			mode: 'single',
 			order: 155,
 			loadMode: 'lazy',
-			meta: { label: '供应商总览' },
+			meta: { label: '余额聚合监控' },
 		});
 	}
 
