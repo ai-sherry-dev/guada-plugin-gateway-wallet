@@ -130,6 +130,28 @@ export interface BallValue {
   percent?: number;
 }
 
+export interface BallWindow {
+  label: string;
+  labelEn?: string;
+  remaining: number | null;
+  resetAt: number | null;
+}
+
+export interface BallDetail {
+  /** 面板类型标签（DeepSeek 官方 / New API …） */
+  kindLabel?: string;
+  /** 中转站：今日实扣 / 累计已用 / 可撑天数 */
+  today?: Money | null;
+  used?: Money | null;
+  daysLeft?: number | null;
+  levelLabel?: string;
+  /** CPA：代表账户、账号数、窗口列表 */
+  account?: string;
+  accounts?: number;
+  windows?: BallWindow[];
+  fetchedAt?: number;
+}
+
 export interface Ball {
   /** `wallet:<key>` 或 `cpa:<key>` */
   id: string;
@@ -143,6 +165,8 @@ export interface Ball {
   value: BallValue | null;
   daysLeft: number | null;
   error: string | null;
+  /** 展开卡片用的细节 */
+  detail?: BallDetail;
 }
 
 /* ── CPA（CliProxyAPI）额度 ── */
