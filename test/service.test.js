@@ -260,6 +260,25 @@ test('重启后「可接入」候选不会变空（knownCandidates 落盘并重�
 	assert.equal(second.state().candidates[0].reason, 'no-signature');
 });
 
+test('统一球列表：钱包站点与 CPA 实例各自一个球，不跨源聚合', async (t) => {
+	const sub2 = await createSub2();
+	t.after(() => sub2.close());
+	const dir = await tmpDir(t);
+	const service = await startService(t, dir, { p1: { apiKey: 'sk-x-7777', apiUrl: `${sub2.origin}/v1` } });
+	await service.discover({ providers: [{ id: 'p1', name: '中转', apiUrl: `${sub2.origin}/v1` }] });
+	await service.refresh();
+
+	const state = service.state();
+	assert.equal(state.balls.length, 1, '没有 CPA 实例时只有钱包球');
+	const ball = state.balls[0];
+	assert.equal(ball.kind, 'wallet');
+	assert.equal(ball.id, `wallet:${state.instances[0].key}`);
+	assert.equal(ball.scheme, 'sub2api', '球带上面板类型，前端据此选 logo');
+	assert.equal(ball.value.type, 'money');
+	assert.equal(ball.value.money.display, 88.5);
+	assert.equal(ball.level, 'ok');
+});
+
 test('设置夹取范围并持久化', async (t) => {
 	const dir = await tmpDir(t);
 	const service = await startService(t, dir);
@@ -304,7 +323,7 @@ test('插件入口：onLoad 只注册（无 I/O），onStart 才读盘；RPC 与
 			['shell.titlebar', 'WalletOverlay'],
 		],
 	);
-	assert.equal(slots.find((slot) => slot.name === 'settings').meta.label, '中转余额');
+	assert.equal(slots.find((slot) => slot.name === 'settings').meta.label, '供应商总览');
 
 	await plugin.onStart();
 	assert.equal(dataDirAsked, 1);
