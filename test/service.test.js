@@ -232,6 +232,34 @@ test('重启重放时也做识别：knownProviders 里认不出的站点不会�
 	assert.equal(state.instances[0].level, 'ok');
 });
 
+test('重启后「可接入」候选不会变空（knownCandidates 落盘并重放）', async (t) => {
+	const sub2 = await createSub2();
+	const unknown = await createUnknown();
+	t.after(() => sub2.close());
+	t.after(() => unknown.close());
+	const dir = await tmpDir(t);
+	const credentials = {
+		a: { apiKey: 'sk-a-5555', apiUrl: `${sub2.origin}/v1` },
+		b: { apiKey: 'sk-b-6666', apiUrl: `${unknown.origin}/v1` },
+	};
+	const first = await startService(t, dir, credentials);
+	await first.discover({
+		providers: [
+			{ id: 'a', name: '能读的中转', apiUrl: `${sub2.origin}/v1` },
+			{ id: 'b', name: '认不出的站', apiUrl: `${unknown.origin}/v1` },
+		],
+	});
+	assert.equal(first.state().candidates.length, 1);
+	await first.stop();
+
+	// 新进程：只 start（没有 discover），候选应在
+	const second = await startService(t, dir, credentials);
+	assert.equal(second.state().instances.length, 1, '只有认得出且读得到的被重放');
+	assert.equal(second.state().candidates.length, 1, '候选也要重放，否则设置页会显示「没有待接入」');
+	assert.equal(second.state().candidates[0].name, '认不出的站');
+	assert.equal(second.state().candidates[0].reason, 'no-signature');
+});
+
 test('设置夹取范围并持久化', async (t) => {
 	const dir = await tmpDir(t);
 	const service = await startService(t, dir);
