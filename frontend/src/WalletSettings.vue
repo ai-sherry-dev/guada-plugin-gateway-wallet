@@ -135,26 +135,41 @@ function openAddDialog() {
   dialogOpen.value = true;
 }
 
-/** 弹窗提交：新增站点 / 更新 Key。成功才关闭，失败把错误留在弹窗里。 */
-async function onDialogSubmit(value: { kind: 'relay' | 'cpa'; origin: string; apiKey: string; name: string }) {
+/**
+ * 弹窗提交。新增时不问类型：交给后端 `add_instance` 自己识别
+ * （New API / Sub2API / DeepSeek 官方 → 钱包站点；CPA → CPA 实例）。
+ * 成功后用返回的 added 信息告诉用户「识别成了什么」。
+ */
+async function onDialogSubmit(value: { origin: string; apiKey: string; name: string }) {
 	dialogError.value = '';
-	const editingCpa = dialogMode.value === 'key' && dialogCpaUrl.value !== null;
+	let detected = '';
 	const ok = await run(async () => {
-		if (value.kind === 'cpa') {
-			// CPA：地址 + 管理密钥；key 模式下地址不可改
-			applyState(
-				await api.saveCpaInstance({
-					baseURL: editingCpa ? (dialogCpaUrl.value ?? value.origin) : value.origin,
-					managementKey: value.apiKey,
-				}),
-			);
+		if (dialogMode.value === 'add') {
+			const next = (await api.addInstance(value)) as PluginState & { added?: { kind: string; scheme: string } };
+			applyState(next);
+			const label =
+				next.added?.scheme === 'newapi'
+					? 'New API'
+					: next.added?.scheme === 'sub2api'
+						? 'Sub2API'
+						: next.added?.scheme === 'deepseek'
+							? lang.value.t('DeepSeek 官方', 'DeepSeek official')
+							: next.added?.scheme === 'cpa'
+								? 'CPA'
+								: '';
+			detected = label ? lang.value.t(`已识别为 ${label}`, `Detected as ${label}`) : '';
+			return;
+		}
+		// 配置密钥：CPA 目标走 CPA，其余走钱包
+		if (dialogCpaUrl.value !== null) {
+			applyState(await api.saveCpaInstance({ baseURL: dialogCpaUrl.value, managementKey: value.apiKey }));
 			return;
 		}
 		applyState(await api.saveManual({ origin: value.origin, apiKey: value.apiKey, name: value.name }));
 	});
 	if (ok) {
 		dialogOpen.value = false;
-		flash(dialogMode.value === 'add' ? lang.value.t('已添加', 'Added') : lang.value.t('已保存', 'Saved'));
+		flash(dialogMode.value === 'add' ? detected || lang.value.t('已添加', 'Added') : lang.value.t('已保存', 'Saved'));
 	} else {
 		dialogError.value = error.value;
 	}

@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { createSub2, createNewApi, createDeepSeek, createUnknown } = require('./mock-sites');
+const { createMockCpa } = require('./cpa/mock-cpa');
 const F = require('../lib/fingerprint');
 const { createService } = require('../lib/service');
 
@@ -279,6 +280,42 @@ test('统一球列表：钱包站点与 CPA 实例各自一个球，不跨源聚
 	assert.equal(ball.level, 'ok');
 });
 
+test('统一添加：只给地址+密钥，自动识别是 New API / Sub2API / DeepSeek / CPA', async (t) => {
+	const sub2 = await createSub2();
+	const ds = await createDeepSeek();
+	const unknown = await createUnknown();
+	const cpa = await createMockCpa();
+	t.after(() => sub2.close());
+	t.after(() => ds.close());
+	t.after(() => unknown.close());
+	t.after(() => cpa.close());
+	const dir = await tmpDir(t);
+	const service = await startService(t, dir, {}, { officialDeepSeekHosts: [ds.origin.replace('http://', '')] });
+
+	// Sub2API：识别成钱包站点
+	let state = await service.addInstance({ origin: `${sub2.origin}/v1`, apiKey: 'sk-s2a-1111' });
+	assert.equal(state.added?.kind, 'wallet');
+	assert.equal(state.added?.scheme, 'sub2api');
+	assert.ok(state.instances.some((i) => i.origin === sub2.origin));
+
+	// DeepSeek 官方：按域名识别，不需要指纹
+	state = await service.addInstance({ origin: ds.origin, apiKey: 'sk-ds-2222' });
+	assert.equal(state.added?.scheme, 'deepseek');
+
+	// CPA：识别成 CPA 实例，进 cpa.instances 而不是钱包站点
+	state = await service.addInstance({ origin: cpa.base, apiKey: cpa.key });
+	assert.equal(state.added?.kind, 'cpa');
+	assert.equal(state.added?.scheme, 'cpa');
+	assert.ok(state.cpa.instances.some((i) => i.baseURL.startsWith(cpa.base)), 'CPA 应进 cpa.instances');
+	assert.equal(state.instances.some((i) => i.origin.startsWith(cpa.base)), false, 'CPA 不该被塞进钱包站点');
+
+	// 认不出的：明确报错并带探测证据
+	await assert.rejects(
+		() => service.addInstance({ origin: `${unknown.origin}/v1`, apiKey: 'sk-x-4444' }),
+		(error) => error.code === 'unknown-software' && /CPA=/.test(String(error.detail)),
+	);
+});
+
 test('设置夹取范围并持久化', async (t) => {
 	const dir = await tmpDir(t);
 	const service = await startService(t, dir);
@@ -314,7 +351,7 @@ test('插件入口：onLoad 只注册（无 I/O），onStart 才读盘；RPC 与
 	await plugin.onLoad(api);
 	assert.equal(dataDirAsked, 0, 'onLoad 不做 I/O');
 	await assert.rejects(rpc.get_state(), (error) => error.code === 'not_started');
-	assert.deepEqual(Object.keys(rpc).sort(), ['discover', 'enable_cpa_usage', 'get_state', 'refresh', 'save_cpa_instance', 'save_manual', 'set_provider', 'update_cpa_settings', 'update_settings']);
+	assert.deepEqual(Object.keys(rpc).sort(), ['add_instance', 'discover', 'enable_cpa_usage', 'get_state', 'refresh', 'save_cpa_instance', 'save_manual', 'set_provider', 'update_cpa_settings', 'update_settings']);
 	assert.deepEqual(
 		slots.map((slot) => [slot.name, slot.component]),
 		[

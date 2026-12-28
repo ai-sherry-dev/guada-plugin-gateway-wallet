@@ -28,7 +28,7 @@ class GatewayWalletPlugin {
 		this.manifest = {
 			id: PLUGIN_ID,
 			name: '供应商总览',
-			version: '0.7.4',
+			version: '0.8.0',
 			description: '供应商总览悬浮窗：中转站余额（New API / Sub2API / DeepSeek 官方）+ CPA 额度，每个实例一个小球，分离式竖排、整体拖拽',
 			category: 'user',
 			apiVersion: 4,
@@ -54,6 +54,8 @@ class GatewayWalletPlugin {
 			save_manual: async (args) => this.requireService().saveManual(args ?? {}),
 			update_settings: async (args) => this.requireService().updateSettings(args ?? {}),
 			set_provider: async (args) => this.requireService().setProviderEnabled(args ?? {}),
+			// 统一添加入口：只给地址 + 密钥，类型由后端识别（中转站 / CPA）
+			add_instance: async (args) => this.requireService().addInstance(args ?? {}),
 			// CPA（CliProxyAPI）实例：添加/改密钥/移除；与钱包站点分开管理
 			save_cpa_instance: async (args) => this.requireService().saveCpaInstance(args ?? {}),
 			update_cpa_settings: async (args) => this.requireService().updateCpaSettings(args ?? {}),

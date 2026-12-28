@@ -142,6 +142,7 @@ export interface Api {
   discover: (providers: HostProvider[], force?: boolean) => Promise<PluginState>;
   refresh: () => Promise<PluginState>;
   saveManual: (args: { origin: string; apiKey?: string; name?: string; remove?: boolean }) => Promise<PluginState>;
+  addInstance: (args: { origin: string; apiKey: string; name?: string }) => Promise<PluginState & { added?: { kind: string; scheme: string; name: string } }>;
   updateSettings: (patch: Partial<PluginState['settings']>) => Promise<PluginState>;
   setProvider: (args: { providerId: string; enabled: boolean }) => Promise<PluginState>;
   saveCpaInstance: (args: { baseURL: string; managementKey?: string; remove?: boolean; unignore?: boolean }) => Promise<PluginState>;
@@ -164,6 +165,8 @@ export function createApi(pluginId: string, host: PluginHost | null): Api {
     discover: (providers, force = false) => call<PluginState>('discover', { providers, force }),
     refresh: () => call<PluginState>('refresh'),
     saveManual: (args) => call<PluginState>('save_manual', args),
+    // 统一添加：只给地址 + 密钥，类型由后端识别
+    addInstance: (args) => call<PluginState & { added?: { kind: string; scheme: string; name: string } }>('add_instance', args),
     updateSettings: (patch) => call<PluginState>('update_settings', patch),
     setProvider: (args) => call<PluginState>('set_provider', args),
     // CPA（CliProxyAPI）实例：与钱包站点分开管理，支持多个实例
