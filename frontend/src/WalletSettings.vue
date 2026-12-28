@@ -279,9 +279,13 @@ onUnmounted(() => {
     <section class="gdw-card">
       <div class="gdw-card-hd">
         <h3>{{ lang.t('站点', 'Sites') }}</h3>
-        <span class="gdw-card-sub">{{ lang.t('API Key 只保存在后端数据目录（0600），读取时只在本进程作为请求头使用，不会回传到页面。', 'API keys stay in the backend data directory (0600) and are only used as a request header in the host process; they never reach the page.') }}</span>
+        <span class="gdw-card-sub">{{ lang.t('站点来源：宿主供应商自动发现，或手动添加。', 'Sites come from host-provider discovery or are added manually.') }}</span>
         <GdButton size="small" type="primary" @click="openAddDialog">{{ lang.t('添加站点', 'Add site') }}</GdButton>
       </div>
+      <p class="gdw-sub-note">
+        {{ lang.t('手动添加的 API Key 保存在本机后端数据目录的 config.json；来自宿主供应商的 Key 每次向宿主现取、不落盘。两者都只在宿主进程内作为请求头使用，不会回传到页面，也不写日志。', 'Keys you enter manually are stored in config.json inside the local backend data directory; keys from host providers are fetched on demand and never stored. Both are only used as a request header inside the host process — never sent to the page, never logged.') }}
+        <code v-if="state?.dataDir" class="gdw-path" :title="lang.t('点选可复制', 'click to select')">{{ state.dataDir }}</code>
+      </p>
 
       <GdEmpty v-if="(state?.instances.length ?? 0) === 0" :description="lang.t('还没有站点。点右上角「添加站点」，或让宿主供应商指向中转站。', 'No sites yet. Use “Add site”, or point a host provider at a relay site.')" />
 

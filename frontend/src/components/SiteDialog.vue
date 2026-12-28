@@ -72,8 +72,8 @@ const submit = () => {
 
       <p class="gdw-dialog-note">
         {{ mode === 'add'
-          ? lang.t('会先识别站点跑的是哪套账本（New API / Sub2API / DeepSeek 官方），认不出时说明原因，不会硬猜余额。', 'The ledger software is identified first; if unknown, it says so instead of guessing.')
-          : lang.t('Key 只保存在后端数据目录，读取时只在本进程作为请求头使用，不会回传到页面。', 'The key stays in the backend data directory and is only used as a request header in the host process.') }}
+          ? lang.t('会先识别站点跑的是哪套账本（New API / Sub2API / DeepSeek 官方），认不出时说明原因，不会硬猜余额。Key 会写进本机插件数据目录的 config.json，只在宿主进程内使用。', 'The ledger software is identified first; if unknown, it says so instead of guessing. The key is written to config.json in the local plugin data directory and only used inside the host process.')
+          : lang.t('Key 会写进本机插件数据目录的 config.json，只在宿主进程内作为请求头使用，不会回传到页面，也不写日志。', 'The key is written to config.json in the local plugin data directory and only used as a request header inside the host process — never sent to the page, never logged.') }}
       </p>
     </div>
 
