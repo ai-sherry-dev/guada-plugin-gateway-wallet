@@ -209,7 +209,21 @@ const candidates = computed(() => state.value?.candidates ?? []);
 
 /* ── CPA（CliProxyAPI）实例：可以有多个，各配各的管理密钥 ── */
 const cpaInstances = computed(() => state.value?.cpa?.instances ?? []);
-/** 弹窗状态：editing === null 表示「添加」，否则是在配置该实例 */
+
+/** 配置某个 CPA 实例的管理密钥：走与站点同一个弹窗（key 模式 + cpaBaseUrl） */
+function openCpaKey(inst: { baseURL: string }) {
+	dialogMode.value = 'key';
+	dialogSite.value = null;
+	dialogCpaUrl.value = inst.baseURL;
+	dialogError.value = '';
+	dialogOpen.value = true;
+}
+
+/** 移除一个 CPA 实例 */
+async function removeCpa(inst: { baseURL: string }) {
+	await run(async () => applyState(await api.saveCpaInstance({ baseURL: inst.baseURL, remove: true })), lang.value.t('已移除', 'Removed'));
+}
+
 /** CPA 实例显示名：优先供应商名，否则去掉协议的地址 */
 function cpaName(inst: { baseURL: string; provider?: { name: string } | null }): string {
 	if (inst.provider?.name) return inst.provider.name;
