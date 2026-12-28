@@ -44,6 +44,14 @@ const dirty = computed(() => {
   return !!s && (Number(form.refreshMinutes) !== s.refreshMinutes || Number(form.lowCny) !== s.lowCny || Number(form.lowUsd) !== s.lowUsd || Number(form.lowDays) !== s.lowDays);
 });
 
+/** Key 存储说明（悬停「?」显示）：分清两类来源，并给出本机目录方便自己找/删。 */
+const keyStorageTip = computed(() => {
+  const base = lang.value.zh
+    ? '手动添加的 Key 写进本机 config.json；来自宿主供应商的 Key 每次向宿主现取、不落盘。都只在宿主进程内作为请求头使用，不回传页面、不写日志。'
+    : 'Keys you add are written to the local config.json; provider keys are fetched on demand and never stored. Both stay inside the host process — never sent to the page, never logged.';
+  return state.value?.dataDir ? `${base}\n${state.value.dataDir}` : base;
+});
+
 function applyState(next: PluginState) {
   const unsaved = dirty.value;
   state.value = next;
@@ -275,79 +283,101 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- 站点 -->
+    <!-- 站点：一个供应商一张卡 -->
     <section class="gdw-card">
       <div class="gdw-card-hd">
         <h3>{{ lang.t('站点', 'Sites') }}</h3>
-        <span class="gdw-card-sub">{{ lang.t('站点来源：宿主供应商自动发现，或手动添加。', 'Sites come from host-provider discovery or are added manually.') }}</span>
+        <span class="gdw-card-sub">{{ lang.t('一个供应商一张卡：余额、状态与操作各自独立。', 'One card per provider: balance, status and actions.') }}</span>
         <GdButton size="small" type="primary" @click="openAddDialog">{{ lang.t('添加站点', 'Add site') }}</GdButton>
+        <GdTooltip placement="top" :content="keyStorageTip">
+          <button type="button" class="gdw-info" :aria-label="lang.t('Key 存在哪里', 'Where keys are stored')">?</button>
+        </GdTooltip>
       </div>
-      <p class="gdw-sub-note">
-        {{ lang.t('手动添加的 API Key 保存在本机后端数据目录的 config.json；来自宿主供应商的 Key 每次向宿主现取、不落盘。两者都只在宿主进程内作为请求头使用，不会回传到页面，也不写日志。', 'Keys you enter manually are stored in config.json inside the local backend data directory; keys from host providers are fetched on demand and never stored. Both are only used as a request header inside the host process — never sent to the page, never logged.') }}
-        <code v-if="state?.dataDir" class="gdw-path" :title="lang.t('点选可复制', 'click to select')">{{ state.dataDir }}</code>
-      </p>
 
       <GdEmpty v-if="(state?.instances.length ?? 0) === 0" :description="lang.t('还没有站点。点右上角「添加站点」，或让宿主供应商指向中转站。', 'No sites yet. Use “Add site”, or point a host provider at a relay site.')" />
 
-      <div v-for="inst in state?.instances ?? []" :key="inst.key" class="gdw-site-row">
-        <div class="gdw-site-hd">
-          <i class="gdw-dot" :style="{ background: levelColor(inst.level) }" />
-          <b class="gdw-site-name" :title="inst.origin">{{ inst.name }}</b>
-          <span class="gdw-chip">{{ schemeLabel(inst.scheme, lang) }}</span>
-          <span class="gdw-chip" :class="inst.level === 'ok' ? 'ok' : inst.level === 'error' || inst.level === 'empty' ? 'bad' : inst.level === 'pending' ? '' : 'warn'">{{ levelText(inst.level, lang) }}</span>
-          <span class="gdw-chip">{{ inst.source === 'manual' ? lang.t('手动添加', 'manual') : lang.t('自动发现', 'discovered') }}</span>
-          <span v-if="inst.wallet" class="gdw-site-amt">{{ fmtMoney(inst.wallet.remaining, lang) }}</span>
-          <span v-if="inst.daysLeft !== null" class="gdw-chip" :class="typeof inst.daysLeft === 'number' && inst.daysLeft <= form.lowDays ? 'warn' : ''">{{ daysText(inst.daysLeft, lang) }}</span>
-        </div>
-        <div v-if="inst.error" class="gdw-inline bad">
-          {{ inst.error.code === 'unknown-software' ? lang.t('认不出这个站的账本程序（不会硬猜数字）', 'Cannot identify the ledger software (will not guess)') : inst.error.message }}
-          <span v-if="inst.error.detail" class="gdw-inline-detail">{{ inst.error.detail }}</span>
-        </div>
-        <div class="gdw-site-acts">
-          <span v-if="inst.keyHint" class="gdw-muted-inline">{{ inst.keyHint }}</span>
-          <GdButton size="small" @click="openKeyDialog(inst)">{{ inst.hasKey ? lang.t('配置', 'Configure') : lang.t('设置 Key', 'Set key') }}</GdButton>
-          <GdButton v-if="inst.source === 'provider'" size="small" :disabled="busy" @click="closeSite(inst)">{{ lang.t('关闭发现', 'Stop watching') }}</GdButton>
-          <GdButton v-else size="small" type="danger" :disabled="busy" @click="removeSite(inst)">{{ confirmKey === inst.key ? lang.t('确认移除？', 'Confirm?') : lang.t('移除', 'Remove') }}</GdButton>
-        </div>
+      <div class="gdw-grid">
+        <article v-for="inst in state?.instances ?? []" :key="inst.key" class="gdw-site-card" :class="{ 'is-bad': inst.level === 'error' || inst.level === 'empty' }">
+          <header class="gdw-site-card-hd">
+            <i class="gdw-dot" :style="{ background: levelColor(inst.level) }" />
+            <b class="gdw-site-card-name" :title="inst.origin">{{ inst.name }}</b>
+            <span v-if="inst.wallet" class="gdw-site-card-amt" :style="{ color: levelColor(inst.level) }">{{ fmtMoney(inst.wallet.remaining, lang) }}</span>
+            <span v-else class="gdw-site-card-amt muted">—</span>
+          </header>
+
+          <div class="gdw-site-card-tags">
+            <GdTag size="small" type="info">{{ schemeLabel(inst.scheme, lang) }}</GdTag>
+            <GdTag size="small" :type="inst.level === 'ok' ? 'success' : inst.level === 'pending' ? 'info' : inst.level === 'low' || inst.level === 'stale' ? 'warning' : 'danger'">{{ levelText(inst.level, lang) }}</GdTag>
+            <GdTag size="small" type="info">{{ inst.source === 'manual' ? lang.t('手动添加', 'manual') : lang.t('自动发现', 'discovered') }}</GdTag>
+          </div>
+
+          <dl class="gdw-site-card-facts">
+            <div>
+              <dt>{{ lang.t('今日实扣', 'today') }}</dt>
+              <dd>{{ inst.wallet?.todayAvailable ? fmtMoney(inst.wallet.today, lang) : '—' }}</dd>
+            </div>
+            <div>
+              <dt>{{ lang.t('累计已用', 'used') }}</dt>
+              <dd>{{ fmtMoney(inst.wallet?.used ?? null, lang) }}</dd>
+            </div>
+            <div>
+              <dt>{{ lang.t('可撑', 'left') }}</dt>
+              <dd>{{ inst.daysLeft === null ? '—' : daysText(inst.daysLeft, lang) }}</dd>
+            </div>
+          </dl>
+
+          <p v-if="inst.error" class="gdw-site-card-err">
+            {{ inst.error.code === 'unknown-software' ? lang.t('认不出账本程序（不会硬猜数字）', 'Unknown ledger software (will not guess)') : inst.error.message }}
+          </p>
+
+          <footer class="gdw-site-card-ft">
+            <span class="gdw-site-card-key">{{ inst.keyHint ?? lang.t('未设置 Key', 'no key') }}</span>
+            <GdButton size="small" @click="openKeyDialog(inst)">{{ inst.hasKey ? lang.t('配置', 'Configure') : lang.t('设置 Key', 'Set key') }}</GdButton>
+            <GdButton v-if="inst.source === 'provider'" size="small" :disabled="busy" @click="closeSite(inst)">{{ lang.t('关闭', 'Stop') }}</GdButton>
+            <GdButton v-else size="small" type="danger" :disabled="busy" @click="removeSite(inst)">{{ confirmKey === inst.key ? lang.t('确认移除？', 'Confirm?') : lang.t('移除', 'Remove') }}</GdButton>
+          </footer>
+        </article>
       </div>
     </section>
 
-    <!-- 自动发现 -->
+    <!-- 自动发现：分组卡片 -->
     <section class="gdw-card">
       <div class="gdw-card-hd">
         <h3>{{ lang.t('自动发现', 'Auto-discovery') }}</h3>
-        <span class="gdw-card-sub">{{ lang.t('只自动接入**认得出账本**的宿主供应商（New API / Sub2API / DeepSeek 官方）。认不出的不会自动进来白占列表，放在下面「可接入」里等你决定。', 'Only providers whose ledger software is recognised (New API / Sub2API / DeepSeek official) are watched automatically. Unrecognised ones wait under “Available to add”.') }}</span>
+        <span class="gdw-card-sub">{{ lang.t('只自动接入认得出账本的宿主供应商；认不出的放在「可接入」等你决定。', 'Only providers with a recognised ledger are watched; the rest wait under “Available to add”.') }}</span>
+        <GdButton size="small" :disabled="busy" @click="run(async () => { await discoverFromHost(true); await loadProviders(); }, lang.t('已重新探测', 'Re-probed'))">{{ lang.t('重新探测', 'Re-probe') }}</GdButton>
       </div>
 
-      <div class="gdw-sub-title">{{ lang.t('已接入', 'Watched') }}</div>
-      <div v-if="providersLoaded === false" class="gdw-blank small">{{ lang.t('读不到宿主的供应商列表（插件 API 不可用）。', 'Could not read the host provider list (plugin API unavailable).') }}</div>
-      <div v-else-if="providerState.length === 0" class="gdw-blank small">{{ lang.t('还没有已接入的宿主供应商。', 'No host providers watched yet.') }}</div>
-      <div v-for="row in providerState" :key="row.provider.id" class="gdw-prov">
-        <span class="gdw-prov-name" :title="row.origin">{{ row.provider.name || row.provider.id }}</span>
-        <span class="gdw-prov-url">{{ row.origin }}</span>
-        <span class="gdw-chip" :class="row.connected ? 'ok' : ''">{{ row.connected ? lang.t('已接入', 'watched') : lang.t('已关闭', 'off') }}</span>
-        <button v-if="row.connected" type="button" class="gdw-btn small" :disabled="busy" @click="toggleProvider(row.provider, false)">{{ lang.t('关闭', 'Disable') }}</button>
-        <button v-else type="button" class="gdw-btn small" :disabled="busy" @click="toggleProvider(row.provider, true)">{{ lang.t('打开', 'Enable') }}</button>
+      <div class="gdw-sub-title">{{ lang.t('已接入', 'Watched') }}<span v-if="providerState.length" class="gdw-sub-count">{{ providerState.length }}</span></div>
+      <GdEmpty v-if="providersLoaded === false" :description="lang.t('读不到宿主的供应商列表。', 'Could not read the host provider list.')" />
+      <p v-else-if="providerState.length === 0" class="gdw-empty-line">{{ lang.t('还没有已接入的宿主供应商。', 'No host providers watched yet.') }}</p>
+      <div v-else class="gdw-mini-grid">
+        <div v-for="row in providerState" :key="row.provider.id" class="gdw-mini-card">
+          <div class="gdw-mini-hd">
+            <b :title="row.origin">{{ row.provider.name || row.provider.id }}</b>
+            <GdTag size="small" :type="row.connected ? 'success' : 'info'">{{ row.connected ? lang.t('已接入', 'watched') : lang.t('已关闭', 'off') }}</GdTag>
+          </div>
+          <div class="gdw-mini-url">{{ row.origin }}</div>
+          <div class="gdw-mini-ft">
+            <GdButton v-if="row.connected" size="small" :disabled="busy" @click="toggleProvider(row.provider, false)">{{ lang.t('关闭', 'Disable') }}</GdButton>
+            <GdButton v-else size="small" :disabled="busy" @click="toggleProvider(row.provider, true)">{{ lang.t('打开', 'Enable') }}</GdButton>
+          </div>
+        </div>
       </div>
 
-      <div class="gdw-sub-title">
-        {{ lang.t('可接入', 'Available to add') }}
-        <span v-if="candidates.length > 0" class="gdw-sub-count">{{ candidates.length }}</span>
-      </div>
-      <div v-if="candidates.length === 0" class="gdw-blank small">
-        {{ providersLoaded === false ? lang.t('读不到宿主的供应商列表。', 'Could not read the host provider list.') : lang.t('没有待接入的供应商。', 'Nothing pending.') }}
-      </div>
-      <div v-for="item in candidates" :key="item.origin" class="gdw-prov is-candidate">
-        <span class="gdw-prov-name" :title="item.origin">{{ item.name }}</span>
-        <span class="gdw-prov-url" :title="item.detail">{{ reasonText(item.reason) }}</span>
-        <span class="gdw-chip">{{ lang.t('未接入', 'not watched') }}</span>
-        <button type="button" class="gdw-btn small" :disabled="busy || item.adopted" @click="adoptCandidate(item)">
-          {{ item.adopted ? lang.t('已手动接入', 'added') : lang.t('仍要接入', 'Add anyway') }}
-        </button>
-      </div>
-
-      <div class="gdw-card-ft">
-        <button type="button" class="gdw-btn" :disabled="busy" @click="run(async () => { await discoverFromHost(true); await loadProviders(); }, lang.t('已重新探测', 'Re-probed'))">{{ lang.t('重新探测站点', 'Re-probe sites') }}</button>
+      <div class="gdw-sub-title">{{ lang.t('可接入', 'Available to add') }}<span v-if="candidates.length" class="gdw-sub-count">{{ candidates.length }}</span></div>
+      <p v-if="candidates.length === 0" class="gdw-empty-line">{{ providersLoaded === false ? lang.t('读不到宿主的供应商列表。', 'Could not read the host provider list.') : lang.t('没有待接入的供应商。', 'Nothing pending.') }}</p>
+      <div v-else class="gdw-mini-grid">
+        <div v-for="item in candidates" :key="item.origin" class="gdw-mini-card is-candidate">
+          <div class="gdw-mini-hd">
+            <b :title="item.origin">{{ item.name }}</b>
+            <GdTag size="small" type="info">{{ lang.t('未接入', 'not watched') }}</GdTag>
+          </div>
+          <div class="gdw-mini-url" :title="item.detail">{{ reasonText(item.reason) }}</div>
+          <div class="gdw-mini-ft">
+            <GdButton size="small" :disabled="busy || item.adopted" @click="adoptCandidate(item)">{{ item.adopted ? lang.t('已接入', 'added') : lang.t('仍要接入', 'Add anyway') }}</GdButton>
+          </div>
+        </div>
       </div>
     </section>
 
