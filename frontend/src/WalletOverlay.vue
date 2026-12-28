@@ -15,8 +15,8 @@ import BallRail from './components/BallRail.vue';
 const props = defineProps<{ host?: any }>();
 const PLUGIN_ID = 'gateway-wallet';
 const UI_KEY = 'gdw:ui:v2';
-/** 球宽（rail 宽度） */
-const BALL = 56;
+/** 胶囊默认宽度（实际宽度随内容变化，用 railW() 取真实值） */
+const BALL_FALLBACK = 84;
 const PILL_H = 46;
 const PILL_GAP = 6;
 
@@ -40,7 +40,8 @@ interface UiState {
 	open: string | null;
 }
 function loadUi(): UiState {
-	const fallback: UiState = { bx: window.innerWidth - BALL - 16, by: window.innerHeight - 240, side: 'right', open: null };
+	// 首次加载时 DOM 还没有胶囊，用兜底宽度估位置；挂载后会按真实宽度夹取
+	const fallback: UiState = { bx: window.innerWidth - BALL_FALLBACK - 16, by: window.innerHeight - 240, side: 'right', open: null };
 	try {
 		const raw = window.localStorage.getItem(UI_KEY);
 		// 只恢复位置与贴边方向；展开状态不恢复——否则刷新后卡片自带展开，
@@ -77,7 +78,7 @@ const railHeight = computed(() => Math.max(PILL_H, balls.value.length * (PILL_H 
 
 function clampBall() {
 	const h = railHeight.value;
-	ui.bx = Math.max(8, Math.min(ui.bx, viewportW.value - BALL - 8));
+	ui.bx = Math.max(8, Math.min(ui.bx, viewportW.value - railW() - 8));
 	ui.by = Math.max(8, Math.min(ui.by, viewportH.value - h - 8));
 }
 
@@ -96,7 +97,7 @@ let suppressClick = false;
 
 /** 展开方向跟随当前位置（不再吸附，只决定卡片往哪边长） */
 function syncSide() {
-	ui.side = ui.bx + BALL / 2 < viewportW.value / 2 ? 'left' : 'right';
+	ui.side = ui.bx + railW() / 2 < viewportW.value / 2 ? 'left' : 'right';
 }
 
 function onBallClick(id: string) {
@@ -180,6 +181,11 @@ function onUp() {
 }
 
 const railEl = ref<HTMLElement | null>(null);
+/** 胶囊实际宽度（内容不同宽度不同，夹取和贴边都要用真实值） */
+function railW(): number {
+	const w = railEl.value?.offsetWidth ?? 0;
+	return w > 0 ? w : BALL_FALLBACK;
+}
 const railStyle = computed(() => ({ left: `${ui.bx}px`, top: `${ui.by}px` }));
 
 function onResize() {
