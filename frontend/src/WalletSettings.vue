@@ -55,9 +55,9 @@ const keyStorageTip = computed(() => {
 
 /* ── 悬浮球尺寸（即时生效，不需要点保存） ── */
 const sizeOptions = computed(() => [
-	{ value: 'sm' as const, label: lang.value.t('小', 'S') },
-	{ value: 'md' as const, label: lang.value.t('中', 'M') },
-	{ value: 'lg' as const, label: lang.value.t('大', 'L') },
+	{ value: 'sm', label: lang.value.t('小', 'S') },
+	{ value: 'md', label: lang.value.t('中', 'M') },
+	{ value: 'lg', label: lang.value.t('大', 'L') },
 ]);
 const ballSize = computed(() => state.value?.settings?.ballSize ?? 'md');
 
@@ -106,10 +106,39 @@ async function discoverFromHost(force = false) {
   applyState(await api.discover(providers, force));
 }
 
+/* ── 阈值自动保存：改完停手 600ms 就写回，不用点按钮 ── */
+const saving = ref(false);
+const savedAt = ref(0);
+
 async function saveSettings() {
-  const ok = await run(async () => applyState(await api.updateSettings({ refreshMinutes: Number(form.refreshMinutes), lowCny: Number(form.lowCny), lowUsd: Number(form.lowUsd), lowDays: Number(form.lowDays) })), lang.value.t('设置已保存', 'Saved'));
-  if (ok && state.value) Object.assign(form, state.value.settings);
+	if (!dirty.value) return;
+	saving.value = true;
+	try {
+		const next = await api.updateSettings({
+			refreshMinutes: Number(form.refreshMinutes),
+			lowCny: Number(form.lowCny),
+			lowUsd: Number(form.lowUsd),
+			lowDays: Number(form.lowDays),
+		});
+		applyState(next);
+		if (state.value) Object.assign(form, state.value.settings);
+		savedAt.value = Date.now();
+	} catch (error) {
+		error.value = errorMessage(error as Error, lang.value);
+	} finally {
+		saving.value = false;
+	}
 }
+
+let autoSaveTimer = 0;
+watch(
+	() => [form.refreshMinutes, form.lowCny, form.lowUsd, form.lowDays],
+	() => {
+		if (!dirty.value) return;
+		window.clearTimeout(autoSaveTimer);
+		autoSaveTimer = window.setTimeout(() => void saveSettings(), 600);
+	},
+);
 
 // ── 手动站点 ──
 const confirmKey = ref('');
@@ -463,42 +492,32 @@ const rows = computed<SettingRow[]>(() => {
       <div class="gdw-form-grid">
         <label class="gdw-field">
           <span>{{ lang.t('刷新间隔（分钟）', 'Refresh (minutes)') }}</span>
-          <input v-model.number="form.refreshMinutes" type="number" min="1" max="1440" />
+          <GdInputNumber v-model="form.refreshMinutes" :min="1" :max="1440" :step="1" size="small" />
           <small>{{ lang.t('1–1440，默认 10。', '1–1440, default 10.') }}</small>
         </label>
         <label class="gdw-field">
           <span>{{ lang.t('人民币余额下限（¥）', 'CNY low balance') }}</span>
-          <input v-model.number="form.lowCny" type="number" min="0" step="0.5" />
+          <GdInputNumber v-model="form.lowCny" :min="0" :step="0.5" size="small" />
           <small>{{ lang.t('低于此值变黄，默认 ¥5。', 'Turns yellow below this. Default ¥5.') }}</small>
         </label>
         <label class="gdw-field">
           <span>{{ lang.t('美元余额下限（$）', 'USD low balance') }}</span>
-          <input v-model.number="form.lowUsd" type="number" min="0" step="0.5" />
+          <GdInputNumber v-model="form.lowUsd" :min="0" :step="0.5" size="small" />
           <small>{{ lang.t('默认 $1。', 'Default $1.') }}</small>
         </label>
         <label class="gdw-field">
           <span>{{ lang.t('可撑天数下限（天）', 'Days-left threshold') }}</span>
-          <input v-model.number="form.lowDays" type="number" min="0" step="1" />
+          <GdInputNumber v-model="form.lowDays" :min="0" :step="1" size="small" />
           <small>{{ lang.t('按日均消耗估算，低于此值提醒，默认 3 天。', 'Estimated from daily burn; alerts below this. Default 3 days.') }}</small>
         </label>
       </div>
       <div class="gdw-size-row">
         <span class="gdw-size-label">{{ lang.t('悬浮球尺寸', 'Ball size') }}</span>
-        <div class="gdw-size-opts">
-          <button
-            v-for="opt in sizeOptions"
-            :key="opt.value"
-            type="button"
-            class="gdw-size-opt"
-            :class="{ 'is-on': ballSize === opt.value }"
-            :disabled="busy"
-            @click="pickSize(opt.value)"
-          >{{ opt.label }}</button>
-        </div>
+        <GdSegmented :model-value="ballSize" :options="sizeOptions" :disabled="busy" @update:model-value="pickSize($event as 'sm' | 'md' | 'lg')" />
         <small>{{ lang.t('只影响悬浮球大小，不影响卡片内容。', 'Affects only the ball size.') }}</small>
       </div>
       <div class="gdw-card-ft">
-        <button type="button" class="gdw-btn primary" :disabled="!dirty || busy" @click="saveSettings">{{ lang.t('保存', 'Save') }}</button>
+        <span class="gdw-autosave" :class="{ 'is-saving': saving }">{{ saving ? lang.t('保存中…', 'Saving…') : dirty ? lang.t('即将保存…', 'Saving soon…') : lang.t('已自动保存', 'Auto-saved') }}</span>
         <button type="button" class="gdw-btn" :disabled="busy || !!state?.refreshing" @click="run(async () => applyState(await api.refresh()), lang.t('已刷新', 'Refreshed'))">{{ state?.refreshing ? lang.t('刷新中…', 'Refreshing…') : lang.t('立即刷新', 'Refresh now') }}</button>
       </div>
     </section>
