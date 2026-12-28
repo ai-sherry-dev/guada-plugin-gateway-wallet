@@ -1,0 +1,16 @@
+{
+  "name": "guada-plugin-gateway-wallet",
+  "version": "0.1.1",
+  "private": true,
+  "description": "GuaDa 中转站余额悬浮窗插件（New API / Sub2API / DeepSeek 官方）",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --check index.js && node --check lib/money.js && node --check lib/fingerprint.js && node --check lib/adapters.js && node --check lib/store.js && node --check lib/history.js && node --check lib/service.js",
+    "build": "npm --prefix frontend run build"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

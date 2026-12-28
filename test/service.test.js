@@ -1,0 +1,257 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { createSub2, createNewApi, createDeepSeek, createUnknown } = require('./mock-sites');
+const F = require('../lib/fingerprint');
+const { createService } = require('../lib/service');
+
+async function tmpDir(t) {
+	const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'gw-wallet-'));
+	t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+	return dir;
+}
+
+async function startService(t, dir, credentials = {}, extra = {}) {
+	F.resetCache();
+	const service = createService({
+		dataDir: dir,
+		log: () => {},
+		getProviderCredentials: (id) => credentials[id] ?? null,
+		...extra,
+	});
+	await service.start();
+	t.after(() => service.stop());
+	await service.ready.catch(() => {});
+	return service;
+}
+
+const byOrigin = (state, origin) => state.instances.find((item) => item.origin === origin);
+
+test('自动发现：宿主供应商 + 凭据 → 读账本；无凭据的站点标「未配置密钥」', async (t) => {
+	const sub2 = await createSub2();
+	const newapi = await createNewApi();
+	t.after(() => sub2.close());
+	t.after(() => newapi.close());
+	const dir = await tmpDir(t);
+	const service = await startService(t, dir, {
+		'p-sub2': { id: 'p-sub2', name: '某中转', apiUrl: `${sub2.origin}/v1`, apiKey: 'sk-sub2-9999' },
+		'p-new': { id: 'p-new', name: 'New API 站', apiUrl: `${newapi.origin}/v1`, apiKey: 'sk-new-8888' },
+		'p-nokey': { id: 'p-nokey', name: '没有密钥', apiUrl: 'https://empty.example.com/v1', apiKey: '' },
+	});
+	let state = await service.discover({
+		providers: [
+			{ id: 'p-sub2', name: '某中转', apiUrl: `${sub2.origin}/v1` },
+			{ id: 'p-new', name: 'New API 站', apiUrl: `${newapi.origin}/v1` },
+			{ id: 'p-nokey', name: '没有密钥', apiUrl: 'https://empty.example.com/v1' },
+			{ id: 'p-dup', name: '重复地址', apiUrl: `${sub2.origin}/v1` },
+		],
+	});
+	await service.refresh();
+	state = service.state();
+
+	assert.equal(state.instances.length, 3, '同 origin 去重');
+	const a = byOrigin(state, sub2.origin);
+	assert.equal(a.source, 'provider');
+	assert.equal(a.name, '某中转');
+	assert.equal(a.scheme, 'sub2api');
+	assert.equal(a.level, 'ok');
+	assert.equal(a.wallet.remaining.display, 88.5);
+	assert.equal(a.hasKey, true);
+	assert.equal(a.keyHint, 'sk-••••9999');
+	// 完整 key 不能出现在状态里（快照里只有 keyHint；配置由 dataDir 里的 0600 文件保存）
+	const dump = JSON.stringify(state);
+	assert.equal(dump.includes('sk-sub2-9999'), false, 'state 里不能出现完整 key');
+	assert.equal(dump.includes('sk-new-8888'), false);
+
+	const b = byOrigin(state, newapi.origin);
+	assert.equal(b.scheme, 'newapi');
+	assert.equal(b.wallet.remaining.display, 15);
+
+	const noKey = byOrigin(state, 'https://empty.example.com');
+	assert.equal(noKey.hasKey, false);
+	assert.equal(noKey.level, 'error');
+	assert.equal(noKey.error.code, 'no-credential');
+});
+
+test('手动站点：保存后立刻读账本；移除后连快照一起清掉', async (t) => {
+	const sub2 = await createSub2();
+	t.after(() => sub2.close());
+	const dir = await tmpDir(t);
+	const service = await startService(t, dir);
+
+	let state = await service.saveManual({ origin: `${sub2.origin}/v1`, apiKey: 'sk-manual-1234', name: '手动站' });
+	assert.equal(state.instances.length, 1);
+	const item = state.instances[0];
+	assert.equal(item.source, 'manual');
+	assert.equal(item.origin, sub2.origin);
+	assert.equal(item.name, '手动站');
+	assert.equal(item.wallet.remaining.display, 88.5);
+	assert.equal(item.history.length, 1, '刷新成功会记一条当日快照');
+
+	const config = JSON.parse(await fs.promises.readFile(path.join(dir, 'config.json'), 'utf8'));
+	assert.equal(config.manual[0].apiKey, 'sk-manual-1234');
+
+	state = await service.saveManual({ origin: sub2.origin, remove: true });
+	assert.equal(state.instances.length, 0);
+	const snapshots = JSON.parse(await fs.promises.readFile(path.join(dir, 'snapshots.json'), 'utf8'));
+	assert.deepEqual(Object.keys(snapshots), [], '移除站点时历史一并清掉');
+
+	await assert.rejects(service.saveManual({ origin: 'not a url', apiKey: 'k' }), (error) => error.code === 'invalid-origin');
+});
+
+test('自动发现开关：关掉的供应商不再出现，重新打开后回到列表', async (t) => {
+	const sub2 = await createSub2();
+	t.after(() => sub2.close());
+	const dir = await tmpDir(t);
+	const service = await startService(t, dir, { p1: { apiKey: 'sk-x-1111', apiUrl: `${sub2.origin}/v1` } });
+	const providers = [{ id: 'p1', name: '某站', apiUrl: `${sub2.origin}/v1` }];
+
+	await service.discover({ providers: [{ id: 'p1', name: '某站', apiUrl: `${sub2.origin}/v1` }] });
+	await service.refresh();
+	assert.equal(service.state().instances.length, 1);
+
+	let state = await service.setProviderEnabled({ providerId: 'p1', enabled: false });
+	assert.equal(state.instances.length, 0);
+	assert.deepEqual(state.settings.disabledProviders, ['p1']);
+	// 重新 discover 也不应把它带回来
+	await service.discover({ providers });
+	assert.equal(service.state().instances.length, 0);
+
+	state = await service.setProviderEnabled({ providerId: 'p1', enabled: true });
+	assert.equal(state.instances.length, 1);
+});
+
+test('认不出程序的站点：报 unknown-software 并带探测证据，不硬猜数字', async (t) => {
+	const unknown = await createUnknown();
+	t.after(() => unknown.close());
+	const dir = await tmpDir(t);
+	const service = await startService(t, dir, { p1: { apiKey: 'sk-x-2222', apiUrl: `${unknown.origin}/v1` } });
+	await service.discover({ providers: [{ id: 'p1', name: '未知站', apiUrl: `${unknown.origin}/v1` }] });
+	await service.refresh();
+	const item = service.state().instances[0];
+	assert.equal(item.level, 'error');
+	assert.equal(item.error.code, 'unknown-software');
+	assert.ok(item.error.detail.includes('/v1/usage=404'), item.error.detail);
+	assert.equal(item.wallet, null);
+});
+
+test('刷新失败保留上次成功数字并标 stale；恢复后转回正常', async (t) => {
+	const site = await createSub2();
+	const dir = await tmpDir(t);
+	const service = await startService(t, dir, { p1: { apiKey: 'sk-x-3333', apiUrl: `${site.origin}/v1` } });
+	await service.discover({ providers: [{ id: 'p1', name: '某站', apiUrl: `${site.origin}/v1` }] });
+	await service.refresh();
+	assert.equal(service.state().instances[0].level, 'ok');
+
+	await site.close();
+	await service.refresh();
+	let item = service.state().instances[0];
+	assert.equal(item.level, 'stale');
+	assert.equal(item.stale, true);
+	assert.equal(item.error.code, 'unreachable');
+	assert.equal(item.wallet.remaining.display, 88.5, '仍显示上次成功数字');
+});
+
+test('评级与汇总：低于阈值算 low、CNY/USD 分开合计、天数按今日实扣估算', async (t) => {
+	const sub2 = await createSub2();
+	const ds = await createDeepSeek();
+	t.after(() => sub2.close());
+	t.after(() => ds.close());
+	const dir = await tmpDir(t);
+	const service = await startService(
+		t,
+		dir,
+		{
+			a: { apiKey: 'sk-a-1111', apiUrl: `${sub2.origin}/v1` },
+			b: { apiKey: 'sk-b-2222', apiUrl: ds.origin },
+		},
+		{ officialDeepSeekHosts: [ds.origin.replace('http://', '')] },
+	);
+	await service.discover({
+		providers: [
+			{ id: 'a', name: '中转', apiUrl: `${sub2.origin}/v1` },
+			{ id: 'b', name: 'DeepSeek', apiUrl: ds.origin },
+		],
+	});
+	await service.refresh();
+	let state = service.state();
+	const cny = state.overall.cny.display;
+	assert.equal(cny, 125.3, '88.5 + 36.8');
+	assert.equal(state.overall.usd, null, 'DeepSeek 的 USD 是「另有余额」，不计入主合计');
+
+	// 阈值调高 → 该站变 low（88.5 < 100）
+	state = await service.updateSettings({ lowCny: 100 });
+	assert.equal(byOrigin(state, sub2.origin).level, 'low');
+	assert.equal(state.overall.low, 2);
+
+	// daysLeft 用今日实扣：88.5 / 1.2 ≈ 73.8 天
+	assert.equal(byOrigin(state, sub2.origin).daysLeft, 73.8);
+	// DeepSeek 没有今日消费、也没有历史 → 未知
+	assert.equal(byOrigin(state, ds.origin).daysLeft, null);
+
+	// 余额为 0 → empty
+	sub2.state.usage = { ...sub2.state.usage, remaining: 0 };
+	await service.updateSettings({ lowCny: 5 });
+	await service.refresh();
+	assert.equal(byOrigin(service.state(), sub2.origin).level, 'empty');
+});
+
+test('设置夹取范围并持久化', async (t) => {
+	const dir = await tmpDir(t);
+	const service = await startService(t, dir);
+	let state = await service.updateSettings({ refreshMinutes: 2000, lowCny: -3, lowUsd: 999999, lowDays: 400 });
+	assert.deepEqual(
+		{ r: state.settings.refreshMinutes, c: state.settings.lowCny, u: state.settings.lowUsd, d: state.settings.lowDays },
+		{ r: 1440, c: 5, u: 100000, d: 365 },
+	);
+	state = await service.updateSettings({ refreshMinutes: 0.5, lowCny: 12.5, lowDays: 2 });
+	assert.equal(state.settings.refreshMinutes, 10);
+	const config = JSON.parse(await fs.promises.readFile(path.join(dir, 'config.json'), 'utf8'));
+	assert.equal(config.lowCny, 12.5);
+	assert.equal(config.lowDays, 2);
+});
+
+test('插件入口：onLoad 只注册（无 I/O），onStart 才读盘；RPC 与三个槽位接线正确', async (t) => {
+	const dir = await tmpDir(t);
+	const Plugin = require('../index.js');
+	const rpc = {};
+	const slots = [];
+	let dataDirAsked = 0;
+	const api = {
+		registerRpc: (methods) => Object.assign(rpc, methods),
+		registerSlot: (slot) => slots.push(slot),
+		getDataDir: () => {
+			dataDirAsked += 1;
+			return dir;
+		},
+		getProviderCredentials: () => null,
+	};
+	const plugin = new Plugin();
+	assert.equal(plugin.manifest.id, 'gateway-wallet');
+	await plugin.onLoad(api);
+	assert.equal(dataDirAsked, 0, 'onLoad 不做 I/O');
+	await assert.rejects(rpc.get_state(), (error) => error.code === 'not_started');
+	assert.deepEqual(Object.keys(rpc).sort(), ['discover', 'get_state', 'refresh', 'save_manual', 'set_provider', 'update_settings']);
+	assert.deepEqual(
+		slots.map((slot) => [slot.name, slot.component]),
+		[
+			['overlay', 'WalletOverlay'],
+			['settings', 'WalletSettings'],
+			['shell.titlebar', 'WalletOverlay'],
+		],
+	);
+	assert.equal(slots.find((slot) => slot.name === 'settings').meta.label, '中转余额');
+
+	await plugin.onStart();
+	assert.equal(dataDirAsked, 1);
+	const state = await rpc.get_state();
+	assert.deepEqual(state.instances, []);
+	assert.equal(state.overall.sites, 0);
+	await plugin.onStop();
+	await assert.rejects(rpc.get_state(), (error) => error.code === 'not_started');
+});
