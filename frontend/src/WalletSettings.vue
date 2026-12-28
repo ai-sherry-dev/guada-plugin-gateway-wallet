@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { createApi, daysText, errorMessage, fmtAgo, fmtMoney, langOf, levelColor, levelText, schemeLabel, type Lang } from './format';
 import { useHostTheme } from './theme';
 import type { HostProvider, PluginState } from './types';
+import SiteDialog from './components/SiteDialog.vue';
 
 /**
  * 设置页（宿主 `settings` slot）：站点与密钥、阈值、自动发现开关。
@@ -85,30 +86,7 @@ async function saveSettings() {
 }
 
 // ── 手动站点 ──
-const addUrl = ref('');
-const addKey = ref('');
-const addName = ref('');
-const keys = reactive<Record<string, string>>({});
 const confirmKey = ref('');
-
-function submitAdd() {
-  const origin = addUrl.value.trim();
-  if (!origin) return;
-  const key = addKey.value.trim();
-  const name = addName.value.trim();
-  addUrl.value = '';
-  addKey.value = '';
-  addName.value = '';
-  void run(async () => applyState(await api.saveManual({ origin, apiKey: key, name })), lang.value.t('站点已添加', 'Site added'));
-}
-
-function submitKey(inst: PluginState['instances'][number]) {
-  const value = (keys[inst.key] ?? '').trim();
-  if (!value) return;
-  void run(async () => applyState(await api.saveManual({ origin: inst.origin, apiKey: value, name: inst.name })), lang.value.t('Key 已保存', 'Key saved')).then((ok) => {
-    if (ok) keys[inst.key] = '';
-  });
-}
 
 function removeSite(inst: PluginState['instances'][number]) {
   if (confirmKey.value !== inst.key) {
@@ -122,6 +100,43 @@ function removeSite(inst: PluginState['instances'][number]) {
 function closeSite(inst: PluginState['instances'][number]) {
   if (!inst.providerId) return;
   void run(async () => applyState(await api.setProvider({ providerId: inst.providerId, enabled: false })), lang.value.t('已关闭自动发现', 'Discovery disabled'));
+}
+
+// ── 弹窗（站点 Key / 新增站点） ──
+const dialogOpen = ref(false);
+const dialogMode = ref<'key' | 'add'>('add');
+const dialogSite = ref<PluginState['instances'][number] | null>(null);
+const dialogError = ref('');
+
+function openKeyDialog(inst: PluginState['instances'][number]) {
+  dialogMode.value = 'key';
+  dialogSite.value = inst;
+  dialogError.value = '';
+  dialogOpen.value = true;
+}
+
+function openAddDialog() {
+  dialogMode.value = 'add';
+  dialogSite.value = null;
+  dialogError.value = '';
+  dialogOpen.value = true;
+}
+
+/** 弹窗提交：新增站点 / 更新 Key。成功才关闭，失败把错误留在弹窗里。 */
+async function onDialogSubmit(value: { origin: string; apiKey: string; name: string }) {
+  dialogError.value = '';
+  const ok = await run(async () => {
+    const next = await api.saveManual(
+      dialogMode.value === 'add' ? { origin: value.origin, apiKey: value.apiKey, name: value.name } : { origin: value.origin, apiKey: value.apiKey, name: value.name },
+    );
+    applyState(next);
+  });
+  if (ok) {
+    dialogOpen.value = false;
+    flash(dialogMode.value === 'add' ? lang.value.t('站点已添加', 'Site added') : lang.value.t('Key 已保存', 'Key saved'));
+  } else {
+    dialogError.value = error.value;
+  }
 }
 
 // ── 宿主供应商（自动发现） ──
@@ -264,10 +279,11 @@ onUnmounted(() => {
     <section class="gdw-card">
       <div class="gdw-card-hd">
         <h3>{{ lang.t('站点', 'Sites') }}</h3>
-        <span class="gdw-card-sub">{{ lang.t('API Key 只保存在后端数据目录（0600），读取时只在本进程作为 Authorization 头使用，不会回传到页面。', 'API keys stay in the backend data directory (0600) and are only used as an Authorization header in the host process; they never reach the page.') }}</span>
+        <span class="gdw-card-sub">{{ lang.t('API Key 只保存在后端数据目录（0600），读取时只在本进程作为请求头使用，不会回传到页面。', 'API keys stay in the backend data directory (0600) and are only used as a request header in the host process; they never reach the page.') }}</span>
+        <GdButton size="small" type="primary" @click="openAddDialog">{{ lang.t('添加站点', 'Add site') }}</GdButton>
       </div>
 
-      <div v-if="(state?.instances.length ?? 0) === 0" class="gdw-blank">{{ lang.t('还没有站点。在下面添加，或让宿主供应商指向中转站。', 'No sites yet. Add one below, or point a host provider at a relay site.') }}</div>
+      <GdEmpty v-if="(state?.instances.length ?? 0) === 0" :description="lang.t('还没有站点。点右上角「添加站点」，或让宿主供应商指向中转站。', 'No sites yet. Use “Add site”, or point a host provider at a relay site.')" />
 
       <div v-for="inst in state?.instances ?? []" :key="inst.key" class="gdw-site-row">
         <div class="gdw-site-hd">
@@ -279,22 +295,15 @@ onUnmounted(() => {
           <span v-if="inst.wallet" class="gdw-site-amt">{{ fmtMoney(inst.wallet.remaining, lang) }}</span>
           <span v-if="inst.daysLeft !== null" class="gdw-chip" :class="typeof inst.daysLeft === 'number' && inst.daysLeft <= form.lowDays ? 'warn' : ''">{{ daysText(inst.daysLeft, lang) }}</span>
         </div>
-        <div v-if="inst.error" class="gdw-inline bad">{{ inst.error.code === 'unknown-software' ? lang.t('认不出这个站的账本程序（不会硬猜数字）', 'Cannot identify the ledger software (will not guess)') : inst.error.message }}<span v-if="inst.error.detail"> · {{ inst.error.detail }}</span></div>
-        <div class="gdw-site-input">
-          <input v-model="keys[inst.key]" type="password" autocomplete="off" :placeholder="inst.hasKey ? lang.t('••••••••（已保存，留空则保留）', '•••••••• (saved; leave blank to keep)') : lang.t('API Key', 'API key')" @keydown.enter.prevent="submitKey(inst)" />
-          <button type="button" class="gdw-btn" :disabled="busy || !(keys[inst.key] || '').trim()" @click="submitKey(inst)">{{ inst.hasKey ? lang.t('更新 Key', 'Update key') : lang.t('保存 Key', 'Save key') }}</button>
-          <button v-if="inst.source === 'provider'" type="button" class="gdw-btn" :disabled="busy" @click="closeSite(inst)">{{ lang.t('关闭发现', 'Stop watching') }}</button>
-          <button v-else type="button" class="gdw-btn danger" :disabled="busy" @click="removeSite(inst)">{{ confirmKey === inst.key ? lang.t('确认移除？', 'Confirm?') : lang.t('移除', 'Remove') }}</button>
+        <div v-if="inst.error" class="gdw-inline bad">
+          {{ inst.error.code === 'unknown-software' ? lang.t('认不出这个站的账本程序（不会硬猜数字）', 'Cannot identify the ledger software (will not guess)') : inst.error.message }}
+          <span v-if="inst.error.detail" class="gdw-inline-detail">{{ inst.error.detail }}</span>
         </div>
-      </div>
-
-      <div class="gdw-add">
-        <div class="gdw-add-title">{{ lang.t('手动添加站点', 'Add a site manually') }}</div>
-        <div class="gdw-site-input">
-          <input v-model="addUrl" type="text" :placeholder="lang.t('站点地址，如 https://api.example.com/v1', 'Site URL, e.g. https://api.example.com/v1')" @keydown.enter.prevent="submitAdd" />
-          <input v-model="addKey" type="password" autocomplete="off" :placeholder="lang.t('API Key（可稍后填）', 'API key (optional)')" @keydown.enter.prevent="submitAdd" />
-          <input v-model="addName" type="text" class="gdw-name" :placeholder="lang.t('名称（可选）', 'Name (optional)')" @keydown.enter.prevent="submitAdd" />
-          <button type="button" class="gdw-btn primary" :disabled="busy || !addUrl.trim()" @click="submitAdd">{{ lang.t('添加', 'Add') }}</button>
+        <div class="gdw-site-acts">
+          <span v-if="inst.keyHint" class="gdw-muted-inline">{{ inst.keyHint }}</span>
+          <GdButton size="small" @click="openKeyDialog(inst)">{{ inst.hasKey ? lang.t('配置', 'Configure') : lang.t('设置 Key', 'Set key') }}</GdButton>
+          <GdButton v-if="inst.source === 'provider'" size="small" :disabled="busy" @click="closeSite(inst)">{{ lang.t('关闭发现', 'Stop watching') }}</GdButton>
+          <GdButton v-else size="small" type="danger" :disabled="busy" @click="removeSite(inst)">{{ confirmKey === inst.key ? lang.t('确认移除？', 'Confirm?') : lang.t('移除', 'Remove') }}</GdButton>
         </div>
       </div>
     </section>
@@ -342,4 +351,15 @@ onUnmounted(() => {
       {{ lang.t('颜色：绿 正常，黄 余额偏低 / 可撑天数不足 / 刷新失败（仍显示上次数字），红 耗尽或读取失败，灰 读取中。今日实扣来自站点日志接口，站点不开放时会显示「—」。', 'Colors: green ok, yellow low balance / few days left / refresh failed (last numbers kept), red empty or failed, gray loading. Daily spend comes from the site log API and shows “—” when unavailable.') }}
     </section>
   </div>
+
+    <!-- 站点弹窗（Key / 新增） -->
+    <SiteDialog
+      v-model="dialogOpen"
+      :mode="dialogMode"
+      :site="dialogSite"
+      :lang="lang"
+      :busy="busy"
+      :error="dialogError"
+      @submit="onDialogSubmit"
+    />
 </template>
