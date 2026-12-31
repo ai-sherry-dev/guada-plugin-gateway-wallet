@@ -1,12 +1,14 @@
 /**
- * 中转余额 — 后端半身。
+ * 中转余额 — 后端半身（PluginApi v6 / apply(ctx)）。
  *
- * onLoad 只注册 RPC 与 slot；读盘、探测、定时刷新全部放 onStart。
- * 站点账本在后端读取：完整 apiKey 只在本进程内存里当 Authorization 头用，
- * 前端拿到的快照只有脱敏后的 keyHint。
+ * apply 只注册 RPC 与 slot；读盘、探测、定时刷新全部放 onStart。
+ * 站点账本在后端读取：手动站点的 apiKey 只在本进程内存里当 Authorization 头用；
+ * 宿主供应商（模型供应商）走 `ctx.providerHttp` 由宿主代发，插件拿不到 apiKey。
+ * 前端拿到的快照只有脱敏后的 keyHint（宿主供应商连 hint 都没有）。
  */
 'use strict';
 
+const os = require('node:os');
 const path = require('node:path');
 
 // 开发期 rescan：清掉本插件目录下的 require 缓存，让 lib/ 改动随重扫生效。
@@ -20,6 +22,7 @@ try {
 }
 
 const { createService } = require('./lib/service');
+const { createProviderAccess } = require('./lib/provider-access');
 
 const PLUGIN_ID = 'gateway-wallet';
 
@@ -28,26 +31,20 @@ class GatewayWalletPlugin {
 		this.manifest = {
 			id: PLUGIN_ID,
 			name: '余额聚合监控',
-			version: '0.10.21',
+			version: '0.10.26',
 			description: '余额聚合监控：中转站余额（New API / Sub2API / DeepSeek 官方）+ CPA 额度，每个实例一个小球，分离式竖排、整体拖拽',
 			category: 'user',
-			apiVersion: 4,
+			apiVersion: 6,
 		};
-		this.api = null;
+		this.ctx = null;
 		this.service = null;
 	}
 
-	async onLoad(api) {
-		this.api = api;
-		const getCredentials = (providerId) => {
-			try {
-				return api.getProviderCredentials(providerId);
-			} catch {
-				return null;
-			}
-		};
+	/** 装载期：只注册 RPC / slot（禁用再启用不会重复调用）。 */
+	async apply(ctx) {
+		this.ctx = ctx;
 
-		api.registerRpc({
+		ctx.rpc.register({
 			get_state: async () => this.requireService().state(),
 			discover: async (args) => this.requireService().discover({ providers: args?.providers }, { force: args?.force === true }),
 			refresh: async () => this.requireService().refresh(),
@@ -62,9 +59,7 @@ class GatewayWalletPlugin {
 			enable_cpa_usage: async (args) => this.requireService().enableCpaUsage(args ?? {}),
 		});
 
-		this.getCredentials = getCredentials;
-
-		api.registerSlot({
+		ctx.slots.register({
 			name: 'overlay',
 			component: 'WalletOverlay',
 			mode: 'single',
@@ -73,7 +68,7 @@ class GatewayWalletPlugin {
 			meta: { label: '余额聚合监控' },
 		});
 
-		api.registerSlot({
+		ctx.slots.register({
 			name: 'settings',
 			component: 'WalletSettings',
 			mode: 'list',
@@ -81,7 +76,7 @@ class GatewayWalletPlugin {
 			meta: { label: '余额聚合监控', group: 'plugin' },
 		});
 
-		api.registerSlot({
+		ctx.slots.register({
 			name: 'shell.titlebar',
 			component: 'WalletOverlay',
 			mode: 'single',
@@ -91,12 +86,16 @@ class GatewayWalletPlugin {
 		});
 	}
 
-	async onStart() {
-		if (!this.api) return;
+	/** 启用期：起轮询服务。凭据能力按启用期的 ctx 现取。 */
+	async onStart(ctx) {
+		const current = ctx ?? this.ctx;
+		if (!current) return;
+		const dataDir = current.storage?.dataDir || current.plugin?.dataDir || path.join(os.tmpdir(), PLUGIN_ID);
 		this.service = createService({
-			dataDir: this.api.getDataDir(),
-			log: (line) => console.warn(line),
-			getProviderCredentials: this.getCredentials ?? (() => null),
+			dataDir,
+			log: (line) => (typeof current.logger?.warn === 'function' ? current.logger.warn(line) : console.warn(line)),
+			// v6 没有 getProviderCredentials：宿主只给元信息 + 代发器，apiKey 不出宿主进程
+			providers: createProviderAccess(current.providerHttp),
 		});
 		await this.service.start();
 	}

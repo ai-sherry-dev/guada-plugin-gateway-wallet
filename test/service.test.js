@@ -8,8 +8,10 @@ const path = require('node:path');
 
 const { createSub2, createNewApi, createDeepSeek, createUnknown } = require('./mock-sites');
 const { createMockCpa } = require('./cpa/mock-cpa');
+const { createFakeProviderHttp } = require('./fake-provider-http');
 const F = require('../lib/fingerprint');
 const { createService } = require('../lib/service');
+const { createProviderAccess } = require('../lib/provider-access');
 
 async function tmpDir(t) {
 	const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'gw-wallet-'));
@@ -17,12 +19,18 @@ async function tmpDir(t) {
 	return dir;
 }
 
-async function startService(t, dir, credentials = {}, extra = {}) {
+/**
+ * 起一个服务。
+ * `hostProviders` 形态与 v5 测试里的凭据表一致：`{ providerId: { name, apiUrl, apiKey } }`，
+ * 但这里交给假的 v6 `ctx.providerHttp`（只给元信息 + 代发，插件拿不到 apiKey）。
+ */
+async function startService(t, dir, hostProviders = {}, extra = {}) {
 	F.resetCache();
+	const providerHttp = createFakeProviderHttp(hostProviders);
 	const service = createService({
 		dataDir: dir,
 		log: () => {},
-		getProviderCredentials: (id) => credentials[id] ?? null,
+		providers: createProviderAccess(providerHttp),
 		...extra,
 	});
 	await service.start();
@@ -61,8 +69,9 @@ test('自动发现：只接入认得出的账本站点；没有凭据的也接�
 	assert.equal(a.scheme, 'sub2api');
 	assert.equal(a.level, 'ok');
 	assert.equal(a.wallet.remaining.display, 88.5);
-	assert.equal(a.hasKey, true);
-	assert.equal(a.keyHint, 'sk-••••9999');
+	assert.equal(a.hasKey, true, '宿主供应商有凭据（由宿主代发，插件看不到 key）');
+	// v6 不向插件暴露 apiKey，连脱敏 hint 都给不出来
+	assert.equal(a.keyHint, null);
 	// 完整 key 不能出现在状态里
 	const dump = JSON.stringify(state);
 	assert.equal(dump.includes('sk-sub2-9999'), false, 'state 里不能出现完整 key');
@@ -87,6 +96,8 @@ test('手动站点：保存后立刻读账本；移除后连快照一起清掉',
 	assert.equal(item.name, '手动站');
 	assert.equal(item.wallet.remaining.display, 88.5);
 	assert.equal(item.history.length, 1, '刷新成功会记一条当日快照');
+	assert.equal(item.hasKey, true);
+	assert.equal(item.keyHint, 'sk-••••1234', '手动站点的 key 在插件自己手里，仍显示脱敏值');
 
 	const config = JSON.parse(await fs.promises.readFile(path.join(dir, 'config.json'), 'utf8'));
 	assert.equal(config.manual[0].apiKey, 'sk-manual-1234');
@@ -331,25 +342,32 @@ test('设置夹取范围并持久化', async (t) => {
 	assert.equal(config.lowDays, 2);
 });
 
-test('插件入口：onLoad 只注册（无 I/O），onStart 才读盘；RPC 与三个槽位接线正确', async (t) => {
+test('插件入口：apply 只注册（无 I/O），onStart 才读盘；RPC 与三个槽位接线正确', async (t) => {
 	const dir = await tmpDir(t);
 	const Plugin = require('../index.js');
 	const rpc = {};
 	const slots = [];
 	let dataDirAsked = 0;
-	const api = {
-		registerRpc: (methods) => Object.assign(rpc, methods),
-		registerSlot: (slot) => slots.push(slot),
-		getDataDir: () => {
-			dataDirAsked += 1;
-			return dir;
+	// 假 v6 ctx：storage.dataDir 用 getter 计数，证明 apply 不碰数据目录
+	const ctx = {
+		apiVersion: 6,
+		storage: {
+			get dataDir() {
+				dataDirAsked += 1;
+				return dir;
+			},
 		},
-		getProviderCredentials: () => null,
+		plugin: { dataDir: dir },
+		rpc: { register: (methods) => Object.assign(rpc, methods) },
+		slots: { register: (slot) => slots.push(slot) },
+		logger: { warn: () => {} },
+		providerHttp: createFakeProviderHttp({}),
 	};
 	const plugin = new Plugin();
 	assert.equal(plugin.manifest.id, 'gateway-wallet');
-	await plugin.onLoad(api);
-	assert.equal(dataDirAsked, 0, 'onLoad 不做 I/O');
+	assert.equal(plugin.manifest.apiVersion, 6, 'v6 入口');
+	await plugin.apply(ctx);
+	assert.equal(dataDirAsked, 0, 'apply 不做 I/O');
 	await assert.rejects(rpc.get_state(), (error) => error.code === 'not_started');
 	assert.deepEqual(Object.keys(rpc).sort(), ['add_instance', 'discover', 'enable_cpa_usage', 'get_state', 'refresh', 'save_cpa_instance', 'save_manual', 'set_provider', 'update_cpa_settings', 'update_settings']);
 	assert.deepEqual(
@@ -362,7 +380,7 @@ test('插件入口：onLoad 只注册（无 I/O），onStart 才读盘；RPC 与
 	);
 	assert.equal(slots.find((slot) => slot.name === 'settings').meta.label, '余额聚合监控');
 
-	await plugin.onStart();
+	await plugin.onStart(ctx);
 	assert.equal(dataDirAsked, 1);
 	const state = await rpc.get_state();
 	assert.deepEqual(state.instances, []);

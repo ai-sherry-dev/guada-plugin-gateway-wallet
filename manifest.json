@@ -1,12 +1,12 @@
 {
   "id": "gateway-wallet",
   "name": "余额聚合监控",
-  "version": "0.10.21",
+  "version": "0.10.26",
   "description": "余额聚合监控：中转站余额（New API / Sub2API / DeepSeek 官方）+ CPA 额度，每个实例一个小球，分离式竖排、整体拖拽",
   "author": "ai-sherry-dev",
   "category": "user",
   "main": "index.js",
-  "apiVersion": 4,
+  "apiVersion": 6,
   "icon": "assets/icon.svg",
   "entries": {
     "backend": "index.js",

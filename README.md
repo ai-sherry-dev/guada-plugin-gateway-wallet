@@ -37,7 +37,7 @@ GuaDa 的**中转站余额悬浮窗**：读站点账本上的**真实余额与�
 
 ## 数据来源与安全
 
-- **API Key 只在后端**：手动添加的写进本机插件数据目录的 `config.json`；从宿主供应商发现的**不落盘**，每次刷新用 `api.getProviderCredentials(id)` 现取。完整 Key 只在宿主进程内作为请求头使用，**RPC 返回值只有脱敏的 `sk-••••abcd`**，也不写日志。
+- **API Key 只在后端**：手动添加的写进本机插件数据目录的 `config.json`；从宿主供应商发现的**不落盘、插件里也没有 Key**——v6 用 `ctx.providerHttp.request()` 由宿主代发，插件只拿到状态码和响应体。完整 Key 只在宿主进程内作为请求头使用，**RPC 返回值只有脱敏的 `sk-••••abcd`**，也不写日志。
   - 数据目录：生产 `%USERPROFILE%.guadaplugins-datagateway-wallet`，开发态跟随宿主的 `USERDATA_DIR`（如 `.guada-dev`）。设置页会直接显示当前路径。
   - 注意：写入时用 `mode: 0o600`，但**在 Windows NTFS 上这个 mode 基本无效**（只映射只读位，实际权限继承自父目录 ACL）。需要更强的隔离请自行收紧该目录的 ACL，或把宿主数据目录放在加密卷里。
 - **每日快照**落在 `dataDir/snapshots.json`（保留 90 天），用来画趋势和估算「约还能撑 N 天」：日均消耗取相邻两天的余额下降（充值上升不算），不足时退回站点今日实扣。
@@ -60,7 +60,7 @@ local:<本插件目录>
 
 ```bash
 npm run check    # node --check 全部后端文件
-npm test         # node:test，32 个用例；内置三种站点的进程内 mock，不访问外网
+npm test         # node:test，46 个用例；内置三种站点的进程内 mock，不访问外网
 npm run build    # 前端 → frontend/dist/{WalletOverlay,WalletSettings}.{js,css}（产物需提交）
 ```
 
@@ -73,6 +73,7 @@ npm run build    # 前端 → frontend/dist/{WalletOverlay,WalletSettings}.{js,c
 | `lib/adapters.js` | 三套账本读取（含 New API 今日消费三级降级） |
 | `lib/history.js` | 每日快照、日均消耗、可撑天数 |
 | `lib/store.js` | 配置与快照持久化 |
+| `lib/provider-access.js` | 宿主供应商访问（v6 `ctx.providerHttp`：元信息 + 宿主代发，插件不接触 Key） |
 | `lib/service.js` | 站点合并、刷新、评级、汇总 |
 
 RPC：`get_state` / `discover` / `refresh` / `save_manual` / `update_settings` / `set_provider`。

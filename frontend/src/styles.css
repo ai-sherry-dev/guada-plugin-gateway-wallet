@@ -120,7 +120,42 @@
 .gdw-section-hd { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
 .gdw-section-hd h3 { margin: 0; font-size: 14.5px; font-weight: 700; letter-spacing: -0.2px; }
 .gdw-section-hd > .gd-btn, .gdw-section-hd > button { margin-left: auto; }
+/* 区块头右侧动作组（刷新 / 添加 / 说明），整体顶到右端 */
+.gdw-section-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.gdw-section-actions .gdw-info { margin-left: 0; }
+.gdw-refresh-icon { width: 12px; height: 12px; }
+.gdw-refresh-icon + * { margin-left: 0; }
 .gdw-section-hd .gdw-info { margin-left: -4px; }
+
+/* ── 分组 + 行式设置项：对齐宿主设置页（分组标题在卡片外，卡内一行一项、左侧标题+说明、右侧控件） ── */
+.gdw-set-group { margin: 0 0 22px; }
+.gdw-set-title { margin: 0 0 10px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--gd-color-text, #171717); }
+.gdw-set-card {
+  border: 1px solid var(--gd-color-border, #e8e8e8);
+  border-radius: 12px;
+  background: var(--gd-color-surface, #fff);
+  overflow: hidden;
+}
+.gdw-set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--gd-color-text, #171717) 7%, transparent);
+}
+.gdw-set-row:last-child { border-bottom: none; }
+.gdw-set-label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gdw-set-name { font-size: 13.5px; color: var(--gd-color-text, #171717); }
+.gdw-set-desc { font-size: 11.5px; line-height: 16px; color: var(--gd-color-text-gray, #666); }
+.gdw-set-ctrl { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
+/* GdViewSwitch 不带 disabled，忙碌时用外层禁用交互 */
+.gdw-set-ctrl.is-busy { opacity: 0.55; pointer-events: none; }
+.gdw-set-unit { font-size: 11.5px; color: var(--gd-color-text-gray, #666); }
+@media (max-width: 620px) {
+  .gdw-set-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .gdw-set-ctrl { justify-content: flex-end; }
+}
 
 /* ── 面板软件官方 logo（按 scheme：DeepSeek / New API / Sub2API） ── */
 .gdw-site-logo { width: 17px; height: 17px; flex: 0 0 auto; object-fit: contain; }
@@ -244,11 +279,6 @@
 .gdw-card-hd { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; margin-bottom: 12px; }
 .gdw-card-hd h3 { margin: 0; font-size: 14.5px; font-weight: 700; }
 .gdw-card-sub { color: var(--gd-color-text-gray, #666); font-size: 12px; flex: 1; min-width: 240px; line-height: 18px; }
-.gdw-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-@media (max-width: 860px) { .gdw-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .gdw-form-grid { grid-template-columns: 1fr; } }
-.gdw-page .gdw-field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--gd-color-text-gray, #666); margin: 0; }
-.gdw-page .gdw-field small { color: var(--gd-color-text-disabled, #9ca3af); font-size: 11px; line-height: 15px; }
 .gdw-page .gdw-btn {
   height: 32px; padding: 0 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
   border: 1px solid var(--gd-color-border, #e8e8e8); background: var(--gd-color-surface, #fff); color: var(--gd-color-text, #171717);
@@ -273,14 +303,9 @@
 .gdw-sub-title:first-of-type { margin-top: 0; }
 .gdw-sub-count { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--gd-color-surface-subtle, #f5f5f5); font-size: 11px; font-weight: 600; color: var(--gd-color-text-gray, #666); }
 
-/* ── 悬浮球尺寸选择（设置页） ── */
-.gdw-size-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 0; }
-.gdw-size-row .gdw-autosave { margin-left: auto; }
-/* 刷新按钮始终顶到右端（自动保存提示不显示时也成立） */
-.gdw-size-row > .gdw-btn { flex: 0 0 auto; margin-left: auto; }
-.gdw-size-row .gdw-autosave + .gdw-btn { margin-left: 10px; }
-.gdw-size-label { font-size: 12.5px; color: var(--gd-color-text, #171717); }
-.gdw-size-row small { font-size: 11.5px; color: var(--gd-color-text-gray, #666); }
+/* ── 自动保存提示（行内右侧，与「刷新」按钮并列） ── */
+.gdw-autosave { font-size: 11.5px; line-height: 16px; color: var(--gd-color-text-disabled, #9aa1ab); white-space: nowrap; }
+.gdw-autosave.is-saving { color: var(--gd-color-primary, #ec4899); }
 
 /* 设置页 CPA 多账户列表 */
 .gdw-acct-list { display: flex; flex-direction: column; gap: 7px; margin: 2px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--gd-color-border, #e8e8e8); }

@@ -106,6 +106,11 @@ async function discoverFromHost(force = false) {
   applyState(await api.discover(providers, force));
 }
 
+/** 立即刷新所有实例（按钮在「实例」标题旁，不再占用设置项一行）。 */
+async function refreshNow() {
+	await run(async () => applyState(await api.refresh()), lang.value.t('已刷新', 'Refreshed'));
+}
+
 /* ── 阈值自动保存：改完停手 600ms 就写回，不用点按钮 ── */
 const saving = ref(false);
 const savedAt = ref(0);
@@ -660,42 +665,67 @@ watch(
     <div v-if="error" class="gdw-alert bad">{{ error }}</div>
     <div v-else-if="notice" class="gdw-alert ok">{{ notice }}</div>
 
-    <!-- 阈值 -->
-    <section class="gdw-card">
-      <div class="gdw-card-hd">
-        <h3>{{ lang.t('刷新与提醒', 'Refresh & alerts') }}</h3>
-        <span class="gdw-card-sub">{{ lang.t('余额低于阈值、或可撑天数低于阈值时，小球变黄并在按钮上打点。', 'The ball turns yellow (with a dot) when a balance or remaining-days falls below its threshold.') }}</span>
-      </div>
-      <div class="gdw-form-grid">
-        <label class="gdw-field">
-          <span>{{ lang.t('刷新间隔（分钟）', 'Refresh (minutes)') }}</span>
-          <GdInputNumber v-model="form.refreshMinutes" :min="1" :max="1440" :step="1" size="small" />
-          <small>{{ lang.t('1–1440，默认 10。', '1–1440, default 10.') }}</small>
-        </label>
-        <label class="gdw-field">
-          <span>{{ lang.t('人民币余额下限（¥）', 'CNY low balance') }}</span>
-          <GdInputNumber v-model="form.lowCny" :min="0" :step="0.5" size="small" />
-          <small>{{ lang.t('低于此值变黄，默认 ¥5。', 'Turns yellow below this. Default ¥5.') }}</small>
-        </label>
-        <label class="gdw-field">
-          <span>{{ lang.t('美元余额下限（$）', 'USD low balance') }}</span>
-          <GdInputNumber v-model="form.lowUsd" :min="0" :step="0.5" size="small" />
-          <small>{{ lang.t('默认 $1。', 'Default $1.') }}</small>
-        </label>
-        <label class="gdw-field">
-          <span>{{ lang.t('可撑天数下限（天）', 'Days-left threshold') }}</span>
-          <GdInputNumber v-model="form.lowDays" :min="0" :step="1" size="small" />
-          <small>{{ lang.t('按日均消耗估算，低于此值提醒，默认 3 天。', 'Estimated from daily burn; alerts below this. Default 3 days.') }}</small>
-        </label>
-      </div>
-      <div class="gdw-size-row">
-        <span class="gdw-size-label">{{ lang.t('悬浮球尺寸', 'Ball size') }}</span>
-        <GdSegmented :model-value="ballSize" :options="sizeOptions" :disabled="busy" @update:model-value="pickSize($event as 'sm' | 'md' | 'lg')" />
-        <small>{{ lang.t('只影响悬浮球大小，不影响卡片内容。', 'Affects only the ball size.') }}</small>
-        <span v-if="saving || justSaved" class="gdw-autosave" :class="{ 'is-saving': saving }">
-          {{ saving ? lang.t('保存中…', 'Saving…') : lang.t('已保存', 'Saved') }}
-        </span>
-        <button type="button" class="gdw-btn" :disabled="busy || !!state?.refreshing" @click="run(async () => applyState(await api.refresh()), lang.t('已刷新', 'Refreshed'))">{{ state?.refreshing ? lang.t('刷新中…', 'Refreshing…') : lang.t('立即刷新', 'Refresh now') }}</button>
+    <!-- 刷新与提醒：对齐宿主设置页的分组 + 行式设置项 -->
+    <section class="gdw-set-group">
+      <h3 class="gdw-set-title">{{ lang.t('刷新与提醒', 'Refresh & alerts') }}</h3>
+      <div class="gdw-set-card">
+        <div class="gdw-set-row">
+          <div class="gdw-set-label">
+            <span class="gdw-set-name">{{ lang.t('刷新间隔', 'Refresh interval') }}</span>
+            <span class="gdw-set-desc">{{ lang.t('1–1440 分钟，默认 10。余额与额度按此周期重新拉取。', '1–1440 minutes, default 10.') }}</span>
+          </div>
+          <div class="gdw-set-ctrl">
+            <GdInputNumber v-model="form.refreshMinutes" :min="1" :max="1440" :step="1" style="width: 132px">
+              <template #suffix><span class="gdw-set-unit">{{ lang.t('分钟', 'min') }}</span></template>
+            </GdInputNumber>
+          </div>
+        </div>
+
+        <div class="gdw-set-row">
+          <div class="gdw-set-label">
+            <span class="gdw-set-name">{{ lang.t('人民币余额下限', 'CNY low balance') }}</span>
+            <span class="gdw-set-desc">{{ lang.t('余额低于此值时小球变黄，默认 ¥5。', 'Turns yellow below this. Default ¥5.') }}</span>
+          </div>
+          <div class="gdw-set-ctrl">
+            <GdInputNumber v-model="form.lowCny" :min="0" :step="0.5" style="width: 132px">
+              <template #suffix><span class="gdw-set-unit">¥</span></template>
+            </GdInputNumber>
+          </div>
+        </div>
+
+        <div class="gdw-set-row">
+          <div class="gdw-set-label">
+            <span class="gdw-set-name">{{ lang.t('美元余额下限', 'USD low balance') }}</span>
+            <span class="gdw-set-desc">{{ lang.t('余额低于此值时小球变黄，默认 $1。', 'Turns yellow below this. Default $1.') }}</span>
+          </div>
+          <div class="gdw-set-ctrl">
+            <GdInputNumber v-model="form.lowUsd" :min="0" :step="0.5" style="width: 132px">
+              <template #suffix><span class="gdw-set-unit">$</span></template>
+            </GdInputNumber>
+          </div>
+        </div>
+
+        <div class="gdw-set-row">
+          <div class="gdw-set-label">
+            <span class="gdw-set-name">{{ lang.t('可撑天数下限', 'Days-left threshold') }}</span>
+            <span class="gdw-set-desc">{{ lang.t('按日均消耗估算，低于此值提醒，默认 3 天。', 'Estimated from daily burn; default 3 days.') }}</span>
+          </div>
+          <div class="gdw-set-ctrl">
+            <GdInputNumber v-model="form.lowDays" :min="0" :step="1" style="width: 132px">
+              <template #suffix><span class="gdw-set-unit">{{ lang.t('天', 'd') }}</span></template>
+            </GdInputNumber>
+          </div>
+        </div>
+
+        <div class="gdw-set-row">
+          <div class="gdw-set-label">
+            <span class="gdw-set-name">{{ lang.t('悬浮球尺寸', 'Ball size') }}</span>
+            <span class="gdw-set-desc">{{ lang.t('只影响悬浮球大小，不影响卡片内容。', 'Affects only the ball size.') }}</span>
+          </div>
+          <div class="gdw-set-ctrl" :class="{ 'is-busy': busy }">
+            <GdViewSwitch :model-value="ballSize" :items="sizeOptions" size="small" @update:model-value="pickSize($event as 'sm' | 'md' | 'lg')" />
+          </div>
+        </div>
       </div>
     </section>
 
@@ -703,10 +733,24 @@ watch(
     <section class="gdw-section">
       <div class="gdw-section-hd">
         <h3>{{ lang.t('实例', 'Instances') }}</h3>
-        <GdButton size="small" type="primary" @click="openAddDialog">{{ lang.t('添加', 'Add') }}</GdButton>
-        <GdTooltip placement="top" :content="keyStorageTip">
-          <button type="button" class="gdw-info" :aria-label="lang.t('Key 存在哪里', 'Where keys are stored')">?</button>
-        </GdTooltip>
+        <div class="gdw-section-actions">
+          <span v-if="saving || justSaved" class="gdw-autosave" :class="{ 'is-saving': saving }">
+            {{ saving ? lang.t('保存中…', 'Saving…') : lang.t('已保存', 'Saved') }}
+          </span>
+          <GdButton size="small" :disabled="busy || !!state?.refreshing" @click="refreshNow">
+            <template #icon>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="gdw-refresh-icon" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <path d="M21 3v6h-6" />
+              </svg>
+            </template>
+            {{ state?.refreshing ? lang.t('刷新中…', 'Refreshing…') : lang.t('刷新', 'Refresh') }}
+          </GdButton>
+          <GdButton size="small" type="primary" @click="openAddDialog">{{ lang.t('添加', 'Add') }}</GdButton>
+          <GdTooltip placement="top" :content="keyStorageTip">
+            <button type="button" class="gdw-info" :aria-label="lang.t('Key 存在哪里', 'Where keys are stored')">?</button>
+          </GdTooltip>
+        </div>
       </div>
 
       <GdEmpty v-if="rows.length === 0" :description="lang.t('还没有实例。点右上角「添加」，或让宿主供应商指向中转站。', 'No instances yet. Use “Add”, or point a host provider at a relay site.')" />
